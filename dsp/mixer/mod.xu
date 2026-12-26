@@ -7,6 +7,7 @@
 #strconv
 #strings
 media #"github.com/xulang-org/xum/core/media"
+platform #"github.com/xulang-org/xum/core/platform"
 detect #"github.com/xulang-org/xum/format/detect"
 mp4 #"github.com/xulang-org/xum/format/mp4"
 wav #"github.com/xulang-org/xum/format/wav"
@@ -90,8 +91,11 @@ fn to_stereo(pcm &[]f32, ch int) []f32 {
             out.push(v)
             out.push(v)
         } else {
-            out.push(pcm[fi * ch])
-            out.push(pcm[fi * ch + 1])
+            $dl := f32(0.0)
+            $dr := f32(0.0)
+            loudness.downmix_frame_lr_f32(pcm, fi * ch, ch, $&dl, $&dr)
+            out.push(dl)
+            out.push(dr)
         }
     }
     << out
@@ -252,7 +256,7 @@ pub fn run_mix(opts &MixOptions) MixReport {
         ac = "wav"
         out_bytes = wav.write_wav_pcm16(opts.output_path + "", sr, 2, &mixed) >>>
     } else {
-        adat_path := opts.output_path + ".xum_mix_" + strconv.itoa(os.getpid()) + ".adat"
+        adat_path := platform.unique_temp_path(platform.dir_of(&opts.output_path), ".xum_mix", ".adat")
         aenc := audio_enc.encode_pcm_audio(&mixed, sr, 2, adat_path + "", ac + "", opts.abitrate_kbps, 0.0, 2) >>>
         ac = aenc.codec_name + ""
 

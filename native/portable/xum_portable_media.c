@@ -655,8 +655,8 @@ typedef struct {
     double         scale_y;
     double         min_sy;
     double         max_sy;
-    const int64_t *x0_tbl;
-    const int64_t *x1_tbl;
+    const int32_t *x0_tbl;
+    const int32_t *x1_tbl;
     const uint16_t *fx_tbl;
 } XumResampleCtx;
 
@@ -669,8 +669,8 @@ static void resample_rgb24_rows(int64_t y_start, int64_t y_end, void *vctx) {
     const double scale_y = c->scale_y;
     const double min_sy = c->min_sy;
     const double max_sy = c->max_sy;
-    const int64_t *x0_tbl = c->x0_tbl;
-    const int64_t *x1_tbl = c->x1_tbl;
+    const int32_t *x0_tbl = c->x0_tbl;
+    const int32_t *x1_tbl = c->x1_tbl;
     const uint16_t *fx_tbl = c->fx_tbl;
 
     for (int64_t dy = y_start; dy < y_end; dy++) {
@@ -715,17 +715,17 @@ static int64_t port_rgb24_resample_rect(const uint8_t *src_rgb, int64_t src_w, i
         return 0;
     }
 
-    int64_t  stack_x0[4096];
-    int64_t  stack_x1[4096];
+    int32_t  stack_x0[4096];
+    int32_t  stack_x1[4096];
     uint16_t stack_fx[4096];
-    int64_t  *x0_tbl = stack_x0;
-    int64_t  *x1_tbl = stack_x1;
+    int32_t  *x0_tbl = stack_x0;
+    int32_t  *x1_tbl = stack_x1;
     uint16_t *fx_tbl = stack_fx;
     int heap_tbl = 0;
 
     if (dst_w > 4096) {
-        x0_tbl = (int64_t *)malloc((size_t)dst_w * sizeof(int64_t));
-        x1_tbl = (int64_t *)malloc((size_t)dst_w * sizeof(int64_t));
+        x0_tbl = (int32_t *)malloc((size_t)dst_w * sizeof(int32_t));
+        x1_tbl = (int32_t *)malloc((size_t)dst_w * sizeof(int32_t));
         fx_tbl = (uint16_t *)malloc((size_t)dst_w * sizeof(uint16_t));
         if (!x0_tbl || !x1_tbl || !fx_tbl) {
             free(x0_tbl);
@@ -789,8 +789,8 @@ static void resample_plane_u8_rows(int64_t y_start, int64_t y_end, void *vctx) {
     const double scale_y = c->scale_y;
     const double min_sy = c->min_sy;
     const double max_sy = c->max_sy;
-    const int64_t *x0_tbl = c->x0_tbl;
-    const int64_t *x1_tbl = c->x1_tbl;
+    const int32_t *x0_tbl = c->x0_tbl;
+    const int32_t *x1_tbl = c->x1_tbl;
     const uint16_t *fx_tbl = c->fx_tbl;
 
     for (int64_t dy = y_start; dy < y_end; dy++) {
@@ -849,16 +849,16 @@ void xum_port_plane_crop_scale_u8_mt(const uint8_t *src, int32_t src_w, int32_t 
 
     typedef struct {
         int32_t cx, cw, dst_w;
-        int64_t x0[4096];
-        int64_t x1[4096];
+        int32_t x0[4096];
+        int32_t x1[4096];
         uint16_t fx[4096];
     } XumPlaneScaleTblCache;
     static _Thread_local XumPlaneScaleTblCache tls_sc[2];
     static _Thread_local int tls_sc_valid[2] = {0, 0};
     static _Thread_local int tls_sc_next = 0;
 
-    int64_t  *x0_tbl = NULL;
-    int64_t  *x1_tbl = NULL;
+    int32_t  *x0_tbl = NULL;
+    int32_t  *x1_tbl = NULL;
     uint16_t *fx_tbl = NULL;
     int heap_tbl = 0;
     int cache_hit = 0;
@@ -885,8 +885,8 @@ void xum_port_plane_crop_scale_u8_mt(const uint8_t *src, int32_t src_w, int32_t 
             fx_tbl = tls_sc[slot].fx;
         }
     } else {
-        x0_tbl = (int64_t *)malloc((size_t)dst_w * sizeof(int64_t));
-        x1_tbl = (int64_t *)malloc((size_t)dst_w * sizeof(int64_t));
+        x0_tbl = (int32_t *)malloc((size_t)dst_w * sizeof(int32_t));
+        x1_tbl = (int32_t *)malloc((size_t)dst_w * sizeof(int32_t));
         fx_tbl = (uint16_t *)malloc((size_t)dst_w * sizeof(uint16_t));
         if (!x0_tbl || !x1_tbl || !fx_tbl) {
             free(x0_tbl);

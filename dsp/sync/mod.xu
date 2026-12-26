@@ -125,8 +125,7 @@ fn downsample_mono(pcm &[]f32, sr int, ch int, dst_sr int, max_sec f64) []f64 {
         $acc := 0.0
         $cnt := 0
         for si in s0:s1 {
-            $v := f64(pcm[si * ch])
-            if ch >= 2 { v = (v + f64(pcm[si * ch + 1])) * 0.5 }
+            v := loudness.downmix_frame_mono_f64(pcm, si * ch, ch)
             acc = acc + v
             cnt += 1
         }
@@ -282,10 +281,10 @@ pub fn run_sync(opts &SyncOptions) SyncReport {
     $m_sec := opts.max_sec
     if m_sec <= 0.5 { m_sec = 15.0 }
 
-    da := loudness.decode_file_audio_f32(opts.ref_path + "") >>> (err) {
+    da := loudness.decode_file_audio_range_f32(opts.ref_path + "", 0.0, m_sec) >>> (err) {
         >> errors.new("xum sync (ref): " + err.msg())
     }
-    db := loudness.decode_file_audio_f32(opts.target_path + "") >>> (err) {
+    db := loudness.decode_file_audio_range_f32(opts.target_path + "", 0.0, m_sec) >>> (err) {
         >> errors.new("xum sync (target): " + err.msg())
     }
 

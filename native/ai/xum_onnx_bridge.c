@@ -52,6 +52,7 @@ typedef const XumOrtApiBase *(XUM_ORT_API_CALL *fn_OrtGetApiBase)(void);
 
 typedef const char *(XUM_ORT_API_CALL *fn_OrtGetErrorMessage)(const void *status);
 typedef void *(XUM_ORT_API_CALL *fn_OrtCreateEnv)(int log_level, const char *logid, void **out_env);
+typedef void *(XUM_ORT_API_CALL *fn_OrtCreateSession)(const void *env, const char *model_path, const void *options, void **out_sess);
 typedef void *(XUM_ORT_API_CALL *fn_OrtCreateSessionFromArray)(const void *env, const void *model_data, size_t model_data_length, const void *options, void **out_sess);
 typedef void *(XUM_ORT_API_CALL *fn_OrtRun)(void *sess, const void *run_opts, const char *const *in_names, const void *const *in_vals, size_t in_len, const char *const *out_names, size_t out_len, void **out_vals);
 typedef void *(XUM_ORT_API_CALL *fn_OrtCreateSessionOptions)(void **out_opts);
@@ -66,6 +67,7 @@ typedef void *(XUM_ORT_API_CALL *fn_OrtCastTypeInfoToTensorInfo)(const void *typ
 typedef void *(XUM_ORT_API_CALL *fn_OrtGetTensorElementType)(const void *tensor_info, int *out_type);
 typedef void *(XUM_ORT_API_CALL *fn_OrtGetDimensionsCount)(const void *tensor_info, size_t *out_dims);
 typedef void *(XUM_ORT_API_CALL *fn_OrtGetDimensions)(const void *tensor_info, int64_t *dim_values, size_t len);
+typedef void *(XUM_ORT_API_CALL *fn_OrtGetTensorShapeElementCount)(const void *tensor_info, size_t *out_cnt);
 typedef void *(XUM_ORT_API_CALL *fn_OrtGetTensorTypeAndShape)(const void *val, void **out_info);
 typedef void *(XUM_ORT_API_CALL *fn_OrtCreateCpuMemoryInfo)(int alloc_type, int mem_type, void **out);
 typedef void *(XUM_ORT_API_CALL *fn_OrtAllocatorFree)(void *alloc, void *p);
@@ -76,6 +78,7 @@ typedef void *(XUM_ORT_API_CALL *fn_OrtAppendCoreML)(void *opts, uint32_t flags)
 typedef struct {
     fn_OrtGetErrorMessage                  GetErrorMessage;
     fn_OrtCreateEnv                        CreateEnv;
+    fn_OrtCreateSession                    CreateSession;
     fn_OrtCreateSessionFromArray           CreateSessionFromArray;
     fn_OrtRun                              Run;
     fn_OrtCreateSessionOptions             CreateSessionOptions;
@@ -93,6 +96,7 @@ typedef struct {
     fn_OrtGetTensorElementType             GetTensorElementType;
     fn_OrtGetDimensionsCount               GetDimensionsCount;
     fn_OrtGetDimensions                    GetDimensions;
+    fn_OrtGetTensorShapeElementCount       GetTensorShapeElementCount;
     fn_OrtGetTensorTypeAndShape            GetTensorTypeAndShape;
     fn_OrtCreateCpuMemoryInfo              CreateCpuMemoryInfo;
     fn_OrtAllocatorFree                    AllocatorFree;
@@ -729,6 +733,8 @@ typedef struct {
     void   *env;
     void   *ort_sess;
     void   *mem_info;
+    xum_mutex_t run_lock;
+    int     run_lock_init;
     char    active_provider[64];
     char    input_name[256];
     char    output_name[256];
@@ -779,6 +785,9 @@ static int ort_resolve_vtable(const void *const *vt, XumOrtVtable *out) {
     memset(out, 0, sizeof(*out));
     XUM_ORT_FN(vt,   2, out->GetErrorMessage);
     XUM_ORT_FN(vt,   3, out->CreateEnv);
+#if !XUM_OS_WINDOWS
+    XUM_ORT_FN(vt,   7, out->CreateSession);
+#endif
     XUM_ORT_FN(vt,   8, out->CreateSessionFromArray);
     XUM_ORT_FN(vt,   9, out->Run);
     XUM_ORT_FN(vt,  10, out->CreateSessionOptions);
@@ -796,6 +805,7 @@ static int ort_resolve_vtable(const void *const *vt, XumOrtVtable *out) {
     XUM_ORT_FN(vt,  60, out->GetTensorElementType);
     XUM_ORT_FN(vt,  61, out->GetDimensionsCount);
     XUM_ORT_FN(vt,  62, out->GetDimensions);
+    XUM_ORT_FN(vt,  64, out->GetTensorShapeElementCount);
     XUM_ORT_FN(vt,  65, out->GetTensorTypeAndShape);
     XUM_ORT_FN(vt,  69, out->CreateCpuMemoryInfo);
     XUM_ORT_FN(vt,  76, out->AllocatorFree);
@@ -945,6 +955,37 @@ static void ort_fail_status(const XumOrtVtable *fn, void *st, char *err_buf, int
     if (fn && fn->ReleaseStatus) fn->ReleaseStatus(st);
 }
 
+static float onnx_fp16_to_f32(uint16_t h) {
+    uint32_t sign = ((uint32_t)(h & 0x8000u)) << 16;
+    uint32_t exp  = (uint32_t)((h >> 10) & 0x1Fu);
+    uint32_t mant = (uint32_t)(h & 0x03FFu);
+    uint32_t bits = 0;
+    if (exp == 0u) {
+        if (mant == 0u) {
+            bits = sign;
+        } else {
+            exp = 1u;
+            while ((mant & 0x0400u) == 0u) { mant <<= 1; exp--; }
+            mant &= 0x03FFu;
+            bits = sign | ((exp + (127u - 15u)) << 23) | (mant << 13);
+        }
+    } else if (exp == 31u) {
+        bits = sign | 0x7F800000u | (mant << 13);
+    } else {
+        bits = sign | ((exp + (127u - 15u)) << 23) | (mant << 13);
+    }
+    float out = 0.0f;
+    memcpy(&out, &bits, sizeof(out));
+    return out;
+}
+
+static float onnx_read_elem_f32(const void *data, int elem_type, size_t idx) {
+    if (elem_type == 1) return ((const float *)data)[idx];
+    if (elem_type == 10) return onnx_fp16_to_f32(((const uint16_t *)data)[idx]);
+    if (elem_type == 2) return (float)((const uint8_t *)data)[idx] / 255.0f;
+    return 0.0f;
+}
+
 XUM_EXPORT void *xum_onnx_session_create(const char *model_path, const char *provider,
                                          char *err_buf, int64_t err_cap) {
     onnx_set_err(err_buf, err_cap, "");
@@ -978,39 +1019,44 @@ XUM_EXPORT void *xum_onnx_session_create(const char *model_path, const char *pro
         return NULL;
     }
 
-    FILE *fp = xum_fopen(model_path, "rb");
-    if (!fp) {
-        onnx_set_err(err_buf, err_cap, "failed to open model file");
-        free(s);
-        return NULL;
-    }
-    if (xum_fseek64(fp, 0, SEEK_END) != 0) {
+    uint8_t *model_buf = NULL;
+    int64_t fsz = 0;
+    int use_path_sess = (s->fn.CreateSession != NULL);
+    if (!use_path_sess) {
+        FILE *fp = xum_fopen(model_path, "rb");
+        if (!fp) {
+            onnx_set_err(err_buf, err_cap, "failed to open model file");
+            free(s);
+            return NULL;
+        }
+        if (xum_fseek64(fp, 0, SEEK_END) != 0) {
+            fclose(fp);
+            onnx_set_err(err_buf, err_cap, "failed to seek model file");
+            free(s);
+            return NULL;
+        }
+        fsz = xum_ftell64(fp);
+        if (fsz <= 0 || xum_fseek64(fp, 0, SEEK_SET) != 0) {
+            fclose(fp);
+            onnx_set_err(err_buf, err_cap, "invalid or empty model file");
+            free(s);
+            return NULL;
+        }
+        model_buf = (uint8_t *)malloc((size_t)fsz);
+        if (!model_buf) {
+            fclose(fp);
+            onnx_set_err(err_buf, err_cap, "out of memory reading model file");
+            free(s);
+            return NULL;
+        }
+        size_t nread = fread(model_buf, 1, (size_t)fsz, fp);
         fclose(fp);
-        onnx_set_err(err_buf, err_cap, "failed to seek model file");
-        free(s);
-        return NULL;
-    }
-    int64_t fsz = xum_ftell64(fp);
-    if (fsz <= 0 || xum_fseek64(fp, 0, SEEK_SET) != 0) {
-        fclose(fp);
-        onnx_set_err(err_buf, err_cap, "invalid or empty model file");
-        free(s);
-        return NULL;
-    }
-    uint8_t *model_buf = (uint8_t *)malloc((size_t)fsz);
-    if (!model_buf) {
-        fclose(fp);
-        onnx_set_err(err_buf, err_cap, "out of memory reading model file");
-        free(s);
-        return NULL;
-    }
-    size_t nread = fread(model_buf, 1, (size_t)fsz, fp);
-    fclose(fp);
-    if (nread != (size_t)fsz) {
-        free(model_buf);
-        onnx_set_err(err_buf, err_cap, "short read on model file");
-        free(s);
-        return NULL;
+        if (nread != (size_t)fsz) {
+            free(model_buf);
+            onnx_set_err(err_buf, err_cap, "short read on model file");
+            free(s);
+            return NULL;
+        }
     }
 
     void *st = s->fn.CreateEnv(3, "xum_onnx", &s->env);
@@ -1058,8 +1104,14 @@ XUM_EXPORT void *xum_onnx_session_create(const char *model_path, const char *pro
         }
     }
 
-    st = s->fn.CreateSessionFromArray(s->env, model_buf, (size_t)fsz, opts, &s->ort_sess);
-    free(model_buf);
+    if (use_path_sess) {
+        st = s->fn.CreateSession(s->env, model_path, opts, &s->ort_sess);
+    } else {
+        st = s->fn.CreateSessionFromArray(s->env, model_buf, (size_t)fsz, opts, &s->ort_sess);
+        free(model_buf);
+    }
+    xum_mutex_init(&s->run_lock);
+    s->run_lock_init = 1;
     s->fn.ReleaseSessionOptions(opts);
     if (st || !s->ort_sess) {
         ort_fail_status(&s->fn, st, err_buf, err_cap);
@@ -1217,16 +1269,9 @@ XUM_EXPORT int64_t xum_onnx_session_info_json(void *sess, char *out_json, int64_
     return (int64_t)n;
 }
 
-XUM_EXPORT int64_t xum_onnx_session_run_rgb24(void *sess, const uint8_t *in_rgb, int64_t w, int64_t h,
-                                              uint8_t *out_rgb, float blend, float input_scale,
-                                              char *err_buf, int64_t err_cap) {
-    onnx_set_err(err_buf, err_cap, "");
-    XumOnnxSession *s = (XumOnnxSession *)sess;
-    if (!s || !s->ort_sess || !s->mem_info || !in_rgb || !out_rgb || w <= 0 || h <= 0) {
-        onnx_set_err(err_buf, err_cap, "invalid arguments to xum_onnx_session_run_rgb24");
-        return -1;
-    }
-
+static int64_t onnx_session_run_rgb24_locked(XumOnnxSession *s, const uint8_t *in_rgb, int64_t w, int64_t h,
+                                             uint8_t *out_rgb, float blend, float input_scale,
+                                             char *err_buf, int64_t err_cap) {
     double t0 = onnx_now_ms();
     int64_t mw = (s->model_w > 0) ? s->model_w : w;
     int64_t mh = (s->model_h > 0) ? s->model_h : h;
@@ -1323,6 +1368,15 @@ XUM_EXPORT int64_t xum_onnx_session_run_rgb24(void *sess, const uint8_t *in_rgb,
     int64_t out_dims[8] = {0};
     int64_t ow = mw, oh = mh;
     int out_nhwc = s->is_nhwc;
+    int64_t out_ch = 3;
+    int out_elem_type = 1;
+    (void)s->fn.GetTensorElementType(out_tinfo, &out_elem_type);
+    if (out_elem_type != 1 && out_elem_type != 10 && out_elem_type != 2) {
+        s->fn.ReleaseTensorTypeAndShapeInfo(out_tinfo);
+        s->fn.ReleaseValue(out_val);
+        onnx_set_err(err_buf, err_cap, "unsupported ONNX output tensor element type (expected float32/float16/uint8)");
+        return -6;
+    }
     void *dc_st = s->fn.GetDimensionsCount(out_tinfo, &out_ndims);
     if (dc_st) {
         s->fn.ReleaseStatus(dc_st);
@@ -1332,16 +1386,16 @@ XUM_EXPORT int64_t xum_onnx_session_run_rgb24(void *sess, const uint8_t *in_rgb,
             s->fn.ReleaseStatus(gd_st);
         } else {
             if (s->is_nhwc) {
-                if (out_dims[3] == 3) {
-                    out_nhwc = 1; oh = out_dims[1]; ow = out_dims[2];
-                } else if (out_dims[1] == 3) {
-                    out_nhwc = 0; oh = out_dims[2]; ow = out_dims[3];
+                if (out_dims[3] == 3 || out_dims[3] == 1) {
+                    out_nhwc = 1; out_ch = out_dims[3]; oh = out_dims[1]; ow = out_dims[2];
+                } else if (out_dims[1] == 3 || out_dims[1] == 1) {
+                    out_nhwc = 0; out_ch = out_dims[1]; oh = out_dims[2]; ow = out_dims[3];
                 }
             } else {
-                if (out_dims[1] == 3) {
-                    out_nhwc = 0; oh = out_dims[2]; ow = out_dims[3];
-                } else if (out_dims[3] == 3) {
-                    out_nhwc = 1; oh = out_dims[1]; ow = out_dims[2];
+                if (out_dims[1] == 3 || out_dims[1] == 1) {
+                    out_nhwc = 0; out_ch = out_dims[1]; oh = out_dims[2]; ow = out_dims[3];
+                } else if (out_dims[3] == 3 || out_dims[3] == 1) {
+                    out_nhwc = 1; out_ch = out_dims[3]; oh = out_dims[1]; ow = out_dims[2];
                 }
             }
         }
@@ -1349,6 +1403,18 @@ XUM_EXPORT int64_t xum_onnx_session_run_rgb24(void *sess, const uint8_t *in_rgb,
     if (ow <= 0 || oh <= 0) {
         ow = mw;
         oh = mh;
+    }
+    size_t out_elem_cnt = 0;
+    if (s->fn.GetTensorShapeElementCount) {
+        void *ec_st = s->fn.GetTensorShapeElementCount(out_tinfo, &out_elem_cnt);
+        if (ec_st) { s->fn.ReleaseStatus(ec_st); out_elem_cnt = 0; }
+    }
+    size_t need_elems = (size_t)ow * (size_t)oh * (size_t)out_ch;
+    if (out_elem_cnt > 0 && out_elem_cnt < need_elems) {
+        s->fn.ReleaseTensorTypeAndShapeInfo(out_tinfo);
+        s->fn.ReleaseValue(out_val);
+        onnx_set_err(err_buf, err_cap, "ONNX output tensor element count smaller than expected image shape");
+        return -6;
     }
 
     void *out_data_ptr = NULL;
@@ -1360,11 +1426,10 @@ XUM_EXPORT int64_t xum_onnx_session_run_rgb24(void *sess, const uint8_t *in_rgb,
         return -6;
     }
 
-    const float *out_f32 = (const float *)out_data_ptr;
     size_t out_px = (size_t)ow * (size_t)oh;
     size_t out_bytes = out_px * 3u;
     size_t dst_bytes = (size_t)w * (size_t)h * 3u;
-    const float out_mul = (sc <= 1.5f) ? 255.0f : 1.0f;
+    const float out_mul = (sc <= 1.5f || out_elem_type == 2) ? 255.0f : 1.0f;
 
     float b = blend;
     if (b < 0.0f) b = 0.0f;
@@ -1376,36 +1441,45 @@ XUM_EXPORT int64_t xum_onnx_session_run_rgb24(void *sess, const uint8_t *in_rgb,
         memcpy(out_rgb, in_rgb, dst_bytes);
     } else if (ow == w && oh == h) {
         if (b >= 0.9999f) {
-            if (out_nhwc) {
+            if (out_ch == 1) {
+                for (size_t i = 0; i < out_px; i++) {
+                    uint8_t gv = onnx_clamp_u8(onnx_read_elem_f32(out_data_ptr, out_elem_type, i) * out_mul);
+                    out_rgb[i * 3u + 0u] = gv;
+                    out_rgb[i * 3u + 1u] = gv;
+                    out_rgb[i * 3u + 2u] = gv;
+                }
+            } else if (out_nhwc) {
                 for (size_t i = 0; i < out_bytes; i++) {
-                    out_rgb[i] = onnx_clamp_u8(out_f32[i] * out_mul);
+                    out_rgb[i] = onnx_clamp_u8(onnx_read_elem_f32(out_data_ptr, out_elem_type, i) * out_mul);
                 }
             } else {
-                const float *p_r = out_f32;
-                const float *p_g = out_f32 + out_px;
-                const float *p_b = out_f32 + out_px * 2u;
                 for (size_t i = 0; i < out_px; i++) {
-                    out_rgb[i * 3u + 0u] = onnx_clamp_u8(p_r[i] * out_mul);
-                    out_rgb[i * 3u + 1u] = onnx_clamp_u8(p_g[i] * out_mul);
-                    out_rgb[i * 3u + 2u] = onnx_clamp_u8(p_b[i] * out_mul);
+                    out_rgb[i * 3u + 0u] = onnx_clamp_u8(onnx_read_elem_f32(out_data_ptr, out_elem_type, i) * out_mul);
+                    out_rgb[i * 3u + 1u] = onnx_clamp_u8(onnx_read_elem_f32(out_data_ptr, out_elem_type, out_px + i) * out_mul);
+                    out_rgb[i * 3u + 2u] = onnx_clamp_u8(onnx_read_elem_f32(out_data_ptr, out_elem_type, out_px * 2u + i) * out_mul);
                 }
             }
         } else {
             const float inv_b = 1.0f - b;
-            if (out_nhwc) {
+            if (out_ch == 1) {
+                for (size_t i = 0; i < out_px; i++) {
+                    size_t idx = i * 3u;
+                    float gv = onnx_clamp_f255(onnx_read_elem_f32(out_data_ptr, out_elem_type, i) * out_mul);
+                    out_rgb[idx + 0u] = onnx_clamp_u8((float)in_rgb[idx + 0u] * inv_b + gv * b);
+                    out_rgb[idx + 1u] = onnx_clamp_u8((float)in_rgb[idx + 1u] * inv_b + gv * b);
+                    out_rgb[idx + 2u] = onnx_clamp_u8((float)in_rgb[idx + 2u] * inv_b + gv * b);
+                }
+            } else if (out_nhwc) {
                 for (size_t i = 0; i < out_bytes; i++) {
-                    float v = onnx_clamp_f255(out_f32[i] * out_mul);
+                    float v = onnx_clamp_f255(onnx_read_elem_f32(out_data_ptr, out_elem_type, i) * out_mul);
                     out_rgb[i] = onnx_clamp_u8((float)in_rgb[i] * inv_b + v * b);
                 }
             } else {
-                const float *p_r = out_f32;
-                const float *p_g = out_f32 + out_px;
-                const float *p_b = out_f32 + out_px * 2u;
                 for (size_t i = 0; i < out_px; i++) {
                     size_t idx = i * 3u;
-                    float vr = onnx_clamp_f255(p_r[i] * out_mul);
-                    float vg = onnx_clamp_f255(p_g[i] * out_mul);
-                    float vb = onnx_clamp_f255(p_b[i] * out_mul);
+                    float vr = onnx_clamp_f255(onnx_read_elem_f32(out_data_ptr, out_elem_type, i) * out_mul);
+                    float vg = onnx_clamp_f255(onnx_read_elem_f32(out_data_ptr, out_elem_type, out_px + i) * out_mul);
+                    float vb = onnx_clamp_f255(onnx_read_elem_f32(out_data_ptr, out_elem_type, out_px * 2u + i) * out_mul);
                     out_rgb[idx + 0u] = onnx_clamp_u8((float)in_rgb[idx + 0u] * inv_b + vr * b);
                     out_rgb[idx + 1u] = onnx_clamp_u8((float)in_rgb[idx + 1u] * inv_b + vg * b);
                     out_rgb[idx + 2u] = onnx_clamp_u8((float)in_rgb[idx + 2u] * inv_b + vb * b);
@@ -1424,18 +1498,22 @@ XUM_EXPORT int64_t xum_onnx_session_run_rgb24(void *sess, const uint8_t *in_rgb,
         }
         s->tmp_out_buf = tmp_out;
 
-        if (out_nhwc) {
+        if (out_ch == 1) {
+            for (size_t i = 0; i < out_px; i++) {
+                uint8_t gv = onnx_clamp_u8(onnx_read_elem_f32(out_data_ptr, out_elem_type, i) * out_mul);
+                tmp_out[i * 3u + 0u] = gv;
+                tmp_out[i * 3u + 1u] = gv;
+                tmp_out[i * 3u + 2u] = gv;
+            }
+        } else if (out_nhwc) {
             for (size_t i = 0; i < out_bytes; i++) {
-                tmp_out[i] = onnx_clamp_u8(out_f32[i] * out_mul);
+                tmp_out[i] = onnx_clamp_u8(onnx_read_elem_f32(out_data_ptr, out_elem_type, i) * out_mul);
             }
         } else {
-            const float *p_r = out_f32;
-            const float *p_g = out_f32 + out_px;
-            const float *p_b = out_f32 + out_px * 2u;
             for (size_t i = 0; i < out_px; i++) {
-                tmp_out[i * 3u + 0u] = onnx_clamp_u8(p_r[i] * out_mul);
-                tmp_out[i * 3u + 1u] = onnx_clamp_u8(p_g[i] * out_mul);
-                tmp_out[i * 3u + 2u] = onnx_clamp_u8(p_b[i] * out_mul);
+                tmp_out[i * 3u + 0u] = onnx_clamp_u8(onnx_read_elem_f32(out_data_ptr, out_elem_type, i) * out_mul);
+                tmp_out[i * 3u + 1u] = onnx_clamp_u8(onnx_read_elem_f32(out_data_ptr, out_elem_type, out_px + i) * out_mul);
+                tmp_out[i * 3u + 2u] = onnx_clamp_u8(onnx_read_elem_f32(out_data_ptr, out_elem_type, out_px * 2u + i) * out_mul);
             }
         }
 
@@ -1470,6 +1548,21 @@ XUM_EXPORT int64_t xum_onnx_session_run_rgb24(void *sess, const uint8_t *in_rgb,
     return 0;
 }
 
+XUM_EXPORT int64_t xum_onnx_session_run_rgb24(void *sess, const uint8_t *in_rgb, int64_t w, int64_t h,
+                                              uint8_t *out_rgb, float blend, float input_scale,
+                                              char *err_buf, int64_t err_cap) {
+    onnx_set_err(err_buf, err_cap, "");
+    XumOnnxSession *s = (XumOnnxSession *)sess;
+    if (!s || !s->ort_sess || !s->mem_info || !in_rgb || !out_rgb || w <= 0 || h <= 0) {
+        onnx_set_err(err_buf, err_cap, "invalid arguments to xum_onnx_session_run_rgb24");
+        return -1;
+    }
+    if (s->run_lock_init) xum_mutex_lock(&s->run_lock);
+    int64_t rc = onnx_session_run_rgb24_locked(s, in_rgb, w, h, out_rgb, blend, input_scale, err_buf, err_cap);
+    if (s->run_lock_init) xum_mutex_unlock(&s->run_lock);
+    return rc;
+}
+
 XUM_EXPORT int64_t xum_onnx_session_stats_json(void *sess, char *out_json, int64_t cap) {
     if (!out_json || cap <= 1) return -1;
     XumOnnxSession *s = (XumOnnxSession *)sess;
@@ -1499,6 +1592,7 @@ XUM_EXPORT void xum_onnx_session_destroy(void *sess) {
     if (s->mem_info && s->fn.ReleaseMemoryInfo) s->fn.ReleaseMemoryInfo(s->mem_info);
     if (s->ort_sess && s->fn.ReleaseSession) s->fn.ReleaseSession(s->ort_sess);
     if (s->env && s->fn.ReleaseEnv) s->fn.ReleaseEnv(s->env);
+    if (s->run_lock_init) xum_mutex_destroy(&s->run_lock);
     free(s->in_f32_buf);
     free(s->tmp_out_buf);
     free(s->res_in_buf);

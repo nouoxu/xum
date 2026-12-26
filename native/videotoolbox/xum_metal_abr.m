@@ -368,6 +368,18 @@ static void abr_dec_cb(void *refCon, void *sourceFrameRefCon, OSStatus status,
         abr_process_frame(a, pb, pts_v, dur_v);
         return;
     }
+    if (a->reorder_len >= a->reorder_cap) {
+        int ncap = (a->reorder_cap > 0) ? (a->reorder_cap * 2) : 16;
+        ReorderFrame *nb = (ReorderFrame *)realloc(a->reorder_buf, (size_t)ncap * sizeof(ReorderFrame));
+        if (!nb) {
+            pthread_mutex_unlock(&a->reorder_lock);
+            CVPixelBufferRelease(pb);
+            a->last_err = -2;
+            return;
+        }
+        a->reorder_buf = nb;
+        a->reorder_cap = ncap;
+    }
     a->reorder_buf[a->reorder_len++] = (ReorderFrame){ .pb = pb, .pts = pts_v, .duration = dur_v };
     if (a->reorder_len > a->reorder_depth) {
         int best = 0;
@@ -381,6 +393,8 @@ static void abr_dec_cb(void *refCon, void *sourceFrameRefCon, OSStatus status,
     }
     pthread_mutex_unlock(&a->reorder_lock);
 }
+
+void xum_abr_destroy(void *handle);
 
 void *xum_abr_create(int64_t src_codec, int64_t src_w, int64_t src_h,
                      int64_t src_pix_fmt, int64_t src_full_range,
@@ -401,12 +415,13 @@ void *xum_abr_create(int64_t src_codec, int64_t src_w, int64_t src_h,
         pthread_mutex_init(&a->reorder_lock, NULL);
 
         a->src_fmt = make_format_desc(a->src_codec, a->src_width, a->src_height, src_extra, (int32_t)src_extra_len);
-        if (!a->src_fmt) { free(a); return NULL; }
+        if (!a->src_fmt) { pthread_mutex_destroy(&a->reorder_lock); free(a); return NULL; }
         a->enc_serial_q = dispatch_queue_create("org.xulang.xum.abr", DISPATCH_QUEUE_SERIAL);
         a->in_flight_sem = dispatch_semaphore_create(8);
         a->reorder_depth = src_has_bframes ? 6 : 0;
         a->reorder_cap = 16;
         a->reorder_buf = (ReorderFrame *)calloc((size_t)a->reorder_cap, sizeof(ReorderFrame));
+        if (!a->reorder_buf) { xum_abr_destroy(a); return NULL; }
         return (void *)a;
     }
 }
@@ -627,7 +642,17 @@ void xum_abr_destroy(void *handle) {
     XumAbrPipe *a = (XumAbrPipe *)handle;
     if (!a) return;
     @autoreleasepool {
-        if (a->dec_session) { VTDecompressionSessionInvalidate(a->dec_session); CFRelease(a->dec_session); }
+        if (a->dec_session) {
+            VTDecompressionSessionWaitForAsynchronousFrames(a->dec_session);
+            VTDecompressionSessionInvalidate(a->dec_session);
+            CFRelease(a->dec_session);
+            a->dec_session = NULL;
+        }
+        if (a->in_flight_sem) {
+            for (int i = 0; i < 8; i++) dispatch_semaphore_wait(a->in_flight_sem, DISPATCH_TIME_FOREVER);
+            for (int i = 0; i < 8; i++) dispatch_semaphore_signal(a->in_flight_sem);
+        }
+        if (a->enc_serial_q) dispatch_sync(a->enc_serial_q, ^{});
         for (int i = 0; i < a->num_renditions; i++) {
             XumAbrRendition *r = &a->rends[i];
             if (r->enc_session) { VTCompressionSessionInvalidate(r->enc_session); CFRelease(r->enc_session); }
@@ -644,6 +669,8 @@ void xum_abr_destroy(void *handle) {
         for (int i = 0; i < a->reorder_len; i++) if (a->reorder_buf[i].pb) CVPixelBufferRelease(a->reorder_buf[i].pb);
         free(a->reorder_buf);
         pthread_mutex_destroy(&a->reorder_lock);
+        a->enc_serial_q = nil;
+        a->in_flight_sem = nil;
         a->mtl_queue = nil;
         a->mtl_device = nil;
         free(a);

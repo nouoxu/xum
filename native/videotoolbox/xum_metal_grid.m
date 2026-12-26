@@ -335,9 +335,10 @@ static CVPixelBufferRef grid_slot_pop(XumGridSlot *s) {
         pthread_cond_wait(&s->cond, &s->lock);
     }
     if (s->q_len == 0) {
+        CVPixelBufferRef held = NULL;
+        if (s->last_pb) { held = s->last_pb; CVPixelBufferRetain(held); }
         pthread_mutex_unlock(&s->lock);
-        if (s->last_pb) { CVPixelBufferRetain(s->last_pb); return s->last_pb; }
-        return NULL;
+        return held;
     }
     int best = 0;
     for (int i = 1; i < s->q_len; i++) {
@@ -642,38 +643,40 @@ int64_t xum_grid_feed(void *handle, int64_t idx, const uint8_t *pkt, int64_t sz,
     s->inflight_held++;
     pthread_mutex_unlock(&s->lock);
 
-    CMBlockBufferRef bb = NULL;
-    OSStatus st = CMBlockBufferCreateWithMemoryBlock(
-        kCFAllocatorDefault, NULL, (size_t)sz, kCFAllocatorDefault, NULL, 0, (size_t)sz, 0, &bb);
-    if (st != kCMBlockBufferNoErr || !bb) {
-        pthread_mutex_lock(&s->lock); if (s->inflight_held > 0) s->inflight_held--; pthread_mutex_unlock(&s->lock);
-        dispatch_semaphore_signal(s->sem);
-        return -3;
-    }
-    CMBlockBufferReplaceDataBytes(pkt, bb, 0, (size_t)sz);
-    int32_t tscale = (ts > 0) ? (int32_t)ts : 90000;
-    CMSampleTimingInfo timing = {
-        .duration = (dur > 0) ? CMTimeMake(dur, tscale) : kCMTimeInvalid,
-        .presentationTimeStamp = CMTimeMake(pts, tscale),
-        .decodeTimeStamp = CMTimeMake(dts, tscale)
-    };
-    size_t sample_sz = (size_t)sz;
-    CMSampleBufferRef sbuf = NULL;
-    st = CMSampleBufferCreateReady(kCFAllocatorDefault, bb, s->fmt, 1, 1, &timing, 1, &sample_sz, &sbuf);
-    CFRelease(bb);
-    if (st != noErr || !sbuf) {
-        pthread_mutex_lock(&s->lock); if (s->inflight_held > 0) s->inflight_held--; pthread_mutex_unlock(&s->lock);
-        dispatch_semaphore_signal(s->sem);
-        return -4;
-    }
-    VTDecodeFrameFlags fl = kVTDecodeFrame_EnableAsynchronousDecompression | kVTDecodeFrame_EnableTemporalProcessing;
-    VTDecodeInfoFlags ofl = 0;
-    st = VTDecompressionSessionDecodeFrame(s->session, sbuf, fl, NULL, &ofl);
-    CFRelease(sbuf);
-    if (st != noErr) {
-        pthread_mutex_lock(&s->lock); if (s->inflight_held > 0) s->inflight_held--; pthread_mutex_unlock(&s->lock);
-        dispatch_semaphore_signal(s->sem);
-        return (int64_t)st;
+    @autoreleasepool {
+        CMBlockBufferRef bb = NULL;
+        OSStatus st = CMBlockBufferCreateWithMemoryBlock(
+            kCFAllocatorDefault, NULL, (size_t)sz, kCFAllocatorDefault, NULL, 0, (size_t)sz, 0, &bb);
+        if (st != kCMBlockBufferNoErr || !bb) {
+            pthread_mutex_lock(&s->lock); if (s->inflight_held > 0) s->inflight_held--; pthread_mutex_unlock(&s->lock);
+            dispatch_semaphore_signal(s->sem);
+            return -3;
+        }
+        CMBlockBufferReplaceDataBytes(pkt, bb, 0, (size_t)sz);
+        int32_t tscale = (ts > 0) ? (int32_t)ts : 90000;
+        CMSampleTimingInfo timing = {
+            .duration = (dur > 0) ? CMTimeMake(dur, tscale) : kCMTimeInvalid,
+            .presentationTimeStamp = CMTimeMake(pts, tscale),
+            .decodeTimeStamp = CMTimeMake(dts, tscale)
+        };
+        size_t sample_sz = (size_t)sz;
+        CMSampleBufferRef sbuf = NULL;
+        st = CMSampleBufferCreateReady(kCFAllocatorDefault, bb, s->fmt, 1, 1, &timing, 1, &sample_sz, &sbuf);
+        CFRelease(bb);
+        if (st != noErr || !sbuf) {
+            pthread_mutex_lock(&s->lock); if (s->inflight_held > 0) s->inflight_held--; pthread_mutex_unlock(&s->lock);
+            dispatch_semaphore_signal(s->sem);
+            return -4;
+        }
+        VTDecodeFrameFlags fl = kVTDecodeFrame_EnableAsynchronousDecompression | kVTDecodeFrame_EnableTemporalProcessing;
+        VTDecodeInfoFlags ofl = 0;
+        st = VTDecompressionSessionDecodeFrame(s->session, sbuf, fl, NULL, &ofl);
+        CFRelease(sbuf);
+        if (st != noErr) {
+            pthread_mutex_lock(&s->lock); if (s->inflight_held > 0) s->inflight_held--; pthread_mutex_unlock(&s->lock);
+            dispatch_semaphore_signal(s->sem);
+            return (int64_t)st;
+        }
     }
     return 0;
 }
@@ -686,6 +689,7 @@ int64_t xum_grid_flush_dec(void *handle, int64_t idx) {
     if (s->session) VTDecompressionSessionWaitForAsynchronousFrames(s->session);
     pthread_mutex_lock(&s->lock);
     s->flushed = 1;
+    s->reorder_depth = 0;
     pthread_cond_broadcast(&s->cond);
     pthread_mutex_unlock(&s->lock);
     return 0;
@@ -695,6 +699,16 @@ int64_t xum_grid_step(void *handle, int64_t out_pts, int64_t out_dur) {
     XumGridPipe *g = (XumGridPipe *)handle;
     if (!g || g->n_cams <= 0) return -1;
     @autoreleasepool {
+        int all_eof = 1;
+        for (int i = 0; i < g->n_cams; i++) {
+            XumGridSlot *s = &g->slots[i];
+            if (!s->active) continue;
+            pthread_mutex_lock(&s->lock);
+            int done = (s->flushed && s->q_len == 0);
+            pthread_mutex_unlock(&s->lock);
+            if (!done) { all_eof = 0; break; }
+        }
+        if (all_eof) return 1; // clean EOF
         CVPixelBufferRef pbs[XUM_GRID_MAX_CAMS] = {0};
         for (int i = 0; i < g->n_cams; i++) {
             pbs[i] = grid_slot_pop(&g->slots[i]);
@@ -871,6 +885,11 @@ void xum_grid_destroy(void *handle) {
     if (!g) return;
     @autoreleasepool {
         for (int i = 0; i < XUM_GRID_MAX_CAMS; i++) grid_slot_destroy(&g->slots[i]);
+        if (g->in_flight_sem) {
+            for (int i = 0; i < 6; i++) dispatch_semaphore_wait(g->in_flight_sem, DISPATCH_TIME_FOREVER);
+            for (int i = 0; i < 6; i++) dispatch_semaphore_signal(g->in_flight_sem);
+        }
+        if (g->enc_serial_q) dispatch_sync(g->enc_serial_q, ^{});
         if (g->enc_session) { VTCompressionSessionInvalidate(g->enc_session); CFRelease(g->enc_session); }
         if (g->dst_pool) CVPixelBufferPoolRelease(g->dst_pool);
         if (g->tex_cache) CFRelease(g->tex_cache);

@@ -250,15 +250,11 @@ void *xum_imgenc_create(int64_t dst_codec, int64_t dst_w, int64_t dst_h,
         e->out_fp = fopen(out_vdat_path, "wb");
         if (!e->out_fp) { pthread_mutex_destroy(&e->out_lock); free(e); return NULL; }
 
-        e->mtl_device = MTLCreateSystemDefaultDevice();
+        e->mtl_device = xum_shared_mtl_device();
         if (!e->mtl_device) { fclose(e->out_fp); pthread_mutex_destroy(&e->out_lock); imgenc_nil_arc(e); free(e); return NULL; }
         e->mtl_queue = [e->mtl_device newCommandQueue];
-        NSError *nsErr = nil;
-        NSString *src = [NSString stringWithUTF8String:XUM_IMG_KB_MSL];
-        id<MTLLibrary> lib = [e->mtl_device newLibraryWithSource:src options:nil error:&nsErr];
-        NSString *kname = e->is_alpha_bgra ? @"xum_img_kb_bgra" : @"xum_img_kb_nv12";
-        id<MTLFunction> fn = lib ? [lib newFunctionWithName:kname] : nil;
-        if (fn) e->mtl_pso = [e->mtl_device newComputePipelineStateWithFunction:fn error:&nsErr];
+        const char *kname_c = e->is_alpha_bgra ? "xum_img_kb_bgra" : "xum_img_kb_nv12";
+        e->mtl_pso = xum_compile_cached_pso(e->mtl_device, XUM_IMG_KB_MSL, (int64_t)strlen(XUM_IMG_KB_MSL), kname_c, NULL, 0);
         if (!e->mtl_pso) { fclose(e->out_fp); pthread_mutex_destroy(&e->out_lock); imgenc_nil_arc(e); free(e); return NULL; }
 
         // Seed 2x2 dummy textures for both slots

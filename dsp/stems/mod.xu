@@ -8,6 +8,7 @@
 #strings
 #sync/pool
 wav #"github.com/xulang-org/xum/format/wav"
+platform #"github.com/xulang-org/xum/core/platform"
 loudness #"github.com/xulang-org/xum/dsp/loudness"
 enhance #"github.com/xulang-org/xum/dsp/enhance"
 
@@ -738,7 +739,7 @@ pub fn split_hpss_pcm(pcm &[]f32, sr int, ch int) HpssSplitPcm {
                 h_acc_r[idx] = h_acc_r[idx] + st.acc_r[k]
             }
         }
-        if actual > 1 { pool.stop_scheduler() }
+        if actual > 1 && platform.should_manage_cli_scheduler() { pool.stop_scheduler() }
     } else {
         unsafe {
             pptr := ffi.f32_ptr(pcm)

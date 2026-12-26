@@ -106,7 +106,7 @@ pub fn analyze_beats_pcm(pcm &[]f32, sr int, ch int, min_bpm f64, max_bpm f64, i
             $sum_l := 0.0
             $sum_h := 0.0
             for i in s0:s1 {
-                mono := (f64(pcm[i * ch]) + f64(pcm[i * ch + 1])) * 0.5
+                mono := loudness.downmix_frame_mono_f64(pcm, i * ch, ch)
                 lp_st = lp_st + lp_a * (mono - lp_st)
                 hi := mono - lp_st
                 sum_l = sum_l + lp_st * lp_st

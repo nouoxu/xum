@@ -15,6 +15,7 @@ media #"github.com/xulang-org/xum/core/media"
 bitstream #"github.com/xulang-org/xum/format/bitstream"
 mp4 #"github.com/xulang-org/xum/format/mp4"
 live #"github.com/xulang-org/xum/protocol/live"
+platform #"github.com/xulang-org/xum/core/platform"
 
 // 100% Pure-Xu RTSP 1.0 Pull Client (RTP/AVP/TCP Interleaved `$` Framing):
 //   - SDP parser (`parse_rtsp_sdp`) for H.264 (RFC 6184) & AAC-hbr (RFC 3640)
@@ -877,6 +878,7 @@ pub fn flush_h264_au_quiet(f $&os.File, nals &[][]u8, ts_ticks int, is_key bool,
 // ==================== Main RTSP Pull Client ====================
 
 pub fn pull_rtsp_to_mp4(url string, out_mp4 string, max_duration_sec f64, timeout_ms int) RtspPullReport {
+    live.ignore_sigpipe()
     t0 := now_ns()
     $max_sec := max_duration_sec
     if max_sec <= 0.0 { max_sec = 5.0 }
@@ -1476,6 +1478,7 @@ fn prepend_sps_pps_avcc(sps &[]u8, pps &[]u8, sample &[]u8) []u8 {
 }
 
 pub fn push_mp4_rtsp(mp4_path string, url string, realtime bool) RtspPushReport {
+    live.ignore_sigpipe()
     t0 := now_ns()
     u := parse_rtsp_url(url + "") >>>
 
@@ -2362,18 +2365,7 @@ pub fn clone_rtsp_server_options(o &RtspServerOptions) RtspServerOptions {
 }
 
 fn rtsp_sanitize_key(s &string) string {
-    $out := ""
-    for i in 0:s.len {
-        c := s[i]
-        ch := s[i:(i + 1)] + ""
-        if (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c == 95 || c == 45 {
-            out = out + ch
-        } else {
-            out = out + "_"
-        }
-    }
-    if out.len == 0 { << "live" }
-    << out
+    << live.sanitize_stream_key(s)
 }
 
 fn rtsp_mkdir_q(p string) {
@@ -2545,6 +2537,148 @@ fn rtsp_emit_packet(pkt &live.LivePacket, key &string, opts &RtspServerOptions,
     }
 }
 
+fn rtsp_run_play_loop(conn $&RtspConn, opts &RtspServerOptions, stream_key &string, v_ch int, a_ch int) {
+    if opts.verbose { println("xum serve --rtsp PLAY /live/" + *stream_key) }
+    sub := opts.hub.try_subscribe_viewer(*stream_key + "", 128)
+    if sub.id < 0 { << }
+    $vsps := []u8{}
+    $vpps := []u8{}
+    $asr := 48000
+    $ach := 2
+    $seq_v := 1
+    $seq_a := 1
+    $sent_sps := false
+    use_a := a_ch >= 0
+    while true {
+        pkt := sub.recv()
+        if pkt.kind == live.PKT_EOF { <- }
+        if pkt.kind == live.PKT_VIDEO {
+            if pkt.is_seq_header {
+                vsps = []u8{}
+                vpps = []u8{}
+                extract_avcc_sps_pps(&pkt.data, $&vsps, $&vpps)
+            } else {
+                $raw := rtsp_clone_u8(&pkt.data)
+                if (pkt.is_key || !sent_sps) && vsps.len > 0 {
+                    raw = prepend_sps_pps_avcc(&vsps, &vpps, &raw)
+                    sent_sps = true
+                }
+                rtp_ts := (pkt.dts_ms + pkt.cts_ms) * 90
+                pkts := build_rtp_h264_packets(&raw, rtp_ts, 0x58554D01, $&seq_v, 1400)
+                $err_w := false
+                for pi in 0:pkts.len {
+                    _ := send_rtsp_interleaved_pkt(conn, v_ch, &pkts[pi]) >>> (e) {
+                        _ := e.msg()
+                        err_w = true
+                        <-
+                    }
+                }
+                if err_w { <- }
+            }
+        } else if pkt.kind == live.PKT_AUDIO && use_a {
+            if pkt.is_seq_header {
+                parse_aac_asc_params(&pkt.data, $&asr, $&ach)
+            } else {
+                if asr <= 0 { asr = 48000 }
+                rtp_ts := (pkt.dts_ms * asr) / 1000
+                apkt := build_rtp_aac_packet(&pkt.data, rtp_ts, 0x58554D02, $&seq_a)
+                $err_w := false
+                _ := send_rtsp_interleaved_pkt(conn, a_ch, &apkt) >>> (e) {
+                    _ := e.msg()
+                    err_w = true
+                    <-
+                }
+                if err_w { <- }
+            }
+        }
+    }
+    opts.hub.unsubscribe(*stream_key + "", sub.id)
+}
+
+fn rtsp_run_record_loop(conn $&RtspConn, opts &RtspServerOptions, stream_key &string,
+                        v_ch int, a_ch int, ann_sr int, ann_sps &[]u8, ann_pps &[]u8,
+                        ann_v_extra &[]u8, ann_a_extra &[]u8) {
+    rtsp_mkdir_q(opts.out_dir + "")
+    safe_key := rtsp_sanitize_key(stream_key)
+    $sess_id := 0
+    if opts.has_hub { sess_id = opts.hub.publish_start_session(*stream_key + "") }
+    if opts.webhook_publish.len > 0 {
+        xu rtsp_fire_webhook(opts.webhook_publish + "", "publish", *stream_key + "")
+    }
+    if opts.verbose { println("xum serve --rtsp RECORD /live/" + *stream_key) }
+
+    $hls_w := rtsp_make_hls_writer(opts.out_dir + "/" + safe_key + "_hls", opts)
+    if opts.write_hls { rtsp_mkdir_q(opts.out_dir + "/" + safe_key + "_hls") }
+    do_rec := opts.record_path.len > 0 || (!opts.write_hls && !opts.has_hub)
+    $rec_path := opts.out_dir + "/" + safe_key + ".mp4"
+    if opts.record_path.len > 0 && opts.record_path != "auto" {
+        rec_path = opts.record_path + ""
+    }
+    $fmp4_rec := live.new_fmp4_recorder(rec_path + "")
+    if opts.record_segment_sec > 0 { fmp4_rec.set_segment_sec(opts.record_segment_sec) }
+
+    $vseq_sent := false
+    if ann_v_extra.len >= 7 {
+        vseq_sent = true
+        vp0 := live.LivePacket{
+            kind: live.PKT_VIDEO, codec: live.CODEC_H264, is_key: true, is_seq_header: true,
+            dts_ms: 0, cts_ms: 0, data: rtsp_clone_u8(ann_v_extra)
+        }
+        rtsp_emit_packet(&vp0, stream_key, opts, $&hls_w, $&fmp4_rec, do_rec)
+    }
+    if ann_a_extra.len >= 2 {
+        ap0 := live.LivePacket{
+            kind: live.PKT_AUDIO, codec: live.CODEC_AAC, is_key: true, is_seq_header: true,
+            dts_ms: 0, cts_ms: 0, data: rtsp_clone_u8(ann_a_extra)
+        }
+        rtsp_emit_packet(&ap0, stream_key, opts, $&hls_w, $&fmp4_rec, do_rec)
+    }
+
+    $depack := new_rtsp_rtp_depack(v_ch, a_ch, ann_sr, ann_sps, ann_pps, vseq_sent)
+    $emitted := []live.LivePacket{}
+    while true {
+        if opts.has_hub && sess_id > 0 && opts.hub.is_kicked(*stream_key + "", sess_id) { <- }
+        b0 := conn.read_u8() >>> (e) { <- }
+        if b0 != 0x24 {
+            line_rest := conn.read_line() >>> (e) { <- }
+            first_tok := string_from_byte(b0) + line_rest
+            if strings.has_prefix(&first_tok, "TEARDOWN") {
+                _ := conn.skip_inline_rtsp_msg()
+                _ := rtsp_send_reply(conn, "200 OK", "1", "Session: 58554D01\r\n", &"")
+                <-
+            }
+            if !conn.skip_inline_rtsp_msg() { <- }
+            ->
+        }
+        ch := conn.read_u8() >>> (e) { <- }
+        lhi := conn.read_u8() >>> (e) { <- }
+        llo := conn.read_u8() >>> (e) { <- }
+        plen := (lhi << 8) | llo
+        if plen <= 0 { -> }
+        pkt := conn.read_exact(plen) >>> (e) { <- }
+        depack.feed_interleaved_rtp(ch, &pkt, $&emitted)
+        for ei in 0:emitted.len {
+            rtsp_emit_packet(&emitted[ei], stream_key, opts, $&hls_w, $&fmp4_rec, do_rec)
+        }
+        emitted = []live.LivePacket{}
+    }
+    depack.flush_video_au($&emitted)
+    for ei in 0:emitted.len {
+        rtsp_emit_packet(&emitted[ei], stream_key, opts, $&hls_w, $&fmp4_rec, do_rec)
+    }
+    if opts.write_hls {
+        if opts.has_hub {
+            hls_w.set_daterange_tags(&opts.hub.get_daterange_tags(*stream_key + ""))
+        }
+        _ := hls_w.finish()
+    }
+    if do_rec { _ := fmp4_rec.finish() }
+    if opts.has_hub { opts.hub.publish_stop(*stream_key + "") }
+    if opts.webhook_unpublish.len > 0 {
+        xu rtsp_fire_webhook(opts.webhook_unpublish + "", "unpublish", *stream_key + "")
+    }
+}
+
 fn rtsp_session_worker(cfd int, opts RtspServerOptions, done_ch chan int) {
     $conn := new_rtsp_conn(cfd, "")
     $stream_key := "live"
@@ -2638,7 +2772,7 @@ fn rtsp_session_worker(cfd int, opts RtspServerOptions, done_ch chan int) {
             _ := rtsp_send_reply($&conn, "200 OK", cseq,
                 "Session: 58554D01\r\nTransport: " + rep_tr + "\r\n", &"")
         } else if meth == "PLAY" {
-            if !rtsp_auth_ok_action(&opts, "play", &stream_key, &tok) {
+            if !rtsp_auth_ok_action(&opts, "play", &stream_key, &tok) || (opts.has_hub && !opts.hub.check_access_policy("", "")) {
                 _ := rtsp_send_reply($&conn, "401 Unauthorized", cseq, "", &"")
                 <-
             }
@@ -2662,145 +2796,9 @@ fn rtsp_session_worker(cfd int, opts RtspServerOptions, done_ch chan int) {
     }
 
     if play_mode && opts.has_hub {
-        if opts.verbose { println("xum serve --rtsp PLAY /live/" + stream_key) }
-        sub := opts.hub.subscribe(stream_key + "", 128)
-        $vsps := []u8{}
-        $vpps := []u8{}
-        $asr := 48000
-        $ach := 2
-        $seq_v := 1
-        $seq_a := 1
-        $sent_sps := false
-        $use_a := a_ch >= 0
-        while true {
-            pkt := sub.recv()
-            if pkt.kind == live.PKT_EOF { <- }
-            if pkt.kind == live.PKT_VIDEO {
-                if pkt.is_seq_header {
-                    vsps = []u8{}
-                    vpps = []u8{}
-                    extract_avcc_sps_pps(&pkt.data, $&vsps, $&vpps)
-                } else {
-                    $raw := rtsp_clone_u8(&pkt.data)
-                    if (pkt.is_key || !sent_sps) && vsps.len > 0 {
-                        raw = prepend_sps_pps_avcc(&vsps, &vpps, &raw)
-                        sent_sps = true
-                    }
-                    rtp_ts := (pkt.dts_ms + pkt.cts_ms) * 90
-                    pkts := build_rtp_h264_packets(&raw, rtp_ts, 0x58554D01, $&seq_v, 1400)
-                    $err_w := false
-                    for pi in 0:pkts.len {
-                        _ := send_rtsp_interleaved_pkt($&conn, v_ch, &pkts[pi]) >>> (e) {
-                            _ := e.msg()
-                            err_w = true
-                            <-
-                        }
-                    }
-                    if err_w { <- }
-                }
-            } else if pkt.kind == live.PKT_AUDIO && use_a {
-                if pkt.is_seq_header {
-                    parse_aac_asc_params(&pkt.data, $&asr, $&ach)
-                } else {
-                    if asr <= 0 { asr = 48000 }
-                    rtp_ts := (pkt.dts_ms * asr) / 1000
-                    apkt := build_rtp_aac_packet(&pkt.data, rtp_ts, 0x58554D02, $&seq_a)
-                    $err_w := false
-                    _ := send_rtsp_interleaved_pkt($&conn, a_ch, &apkt) >>> (e) {
-                        _ := e.msg()
-                        err_w = true
-                        <-
-                    }
-                    if err_w { <- }
-                }
-            }
-        }
-        opts.hub.unsubscribe(stream_key + "", sub.id)
+        rtsp_run_play_loop($&conn, &opts, &stream_key, v_ch, a_ch)
     } else if record_mode {
-        rtsp_mkdir_q(opts.out_dir + "")
-        safe_key := rtsp_sanitize_key(&stream_key)
-        $sess_id := 0
-        if opts.has_hub { sess_id = opts.hub.publish_start_session(stream_key + "") }
-        if opts.webhook_publish.len > 0 {
-            xu rtsp_fire_webhook(opts.webhook_publish + "", "publish", stream_key + "")
-        }
-        if opts.verbose { println("xum serve --rtsp RECORD /live/" + stream_key) }
-
-        $hls_w := rtsp_make_hls_writer(opts.out_dir + "/" + safe_key + "_hls", &opts)
-        if opts.write_hls { rtsp_mkdir_q(opts.out_dir + "/" + safe_key + "_hls") }
-        do_rec := opts.record_path.len > 0 || (!opts.write_hls && !opts.has_hub)
-        $rec_path := opts.out_dir + "/" + safe_key + ".mp4"
-        if opts.record_path.len > 0 && opts.record_path != "auto" {
-            rec_path = opts.record_path + ""
-        }
-        $fmp4_rec := live.new_fmp4_recorder(rec_path + "")
-        if opts.record_segment_sec > 0 { fmp4_rec.set_segment_sec(opts.record_segment_sec) }
-
-        $vseq_sent := false
-        if ann_v_extra.len >= 7 {
-            vseq_sent = true
-            vp0 := live.LivePacket{
-                kind: live.PKT_VIDEO, codec: live.CODEC_H264, is_key: true, is_seq_header: true,
-                dts_ms: 0, cts_ms: 0, data: rtsp_clone_u8(&ann_v_extra)
-            }
-            rtsp_emit_packet(&vp0, &stream_key, &opts, $&hls_w, $&fmp4_rec, do_rec)
-        }
-        if ann_a_extra.len >= 2 {
-            ap0 := live.LivePacket{
-                kind: live.PKT_AUDIO, codec: live.CODEC_AAC, is_key: true, is_seq_header: true,
-                dts_ms: 0, cts_ms: 0, data: rtsp_clone_u8(&ann_a_extra)
-            }
-            rtsp_emit_packet(&ap0, &stream_key, &opts, $&hls_w, $&fmp4_rec, do_rec)
-        }
-
-        $depack := new_rtsp_rtp_depack(v_ch, a_ch, ann_sr, &ann_sps, &ann_pps, vseq_sent)
-        $emitted := []live.LivePacket{}
-        while true {
-            if opts.has_hub && sess_id > 0 && opts.hub.is_kicked(stream_key + "", sess_id) { <- }
-            b0 := conn.read_u8() >>> (e) { <- }
-            if b0 != 0x24 {
-                $m := ""
-                $u := ""
-                $cs := "1"
-                $tr2 := ""
-                $b2 := ""
-                line_rest := conn.read_line() >>> (e) { <- }
-                first_tok := string_from_byte(b0) + line_rest
-                if strings.has_prefix(&first_tok, "TEARDOWN") {
-                    _ := conn.skip_inline_rtsp_msg()
-                    _ := rtsp_send_reply($&conn, "200 OK", "1", "Session: 58554D01\r\n", &"")
-                    <-
-                }
-                if !conn.skip_inline_rtsp_msg() { <- }
-                ->
-            }
-            ch := conn.read_u8() >>> (e) { <- }
-            lhi := conn.read_u8() >>> (e) { <- }
-            llo := conn.read_u8() >>> (e) { <- }
-            plen := (lhi << 8) | llo
-            if plen <= 0 { -> }
-            pkt := conn.read_exact(plen) >>> (e) { <- }
-            depack.feed_interleaved_rtp(ch, &pkt, $&emitted)
-            for ei in 0:emitted.len {
-                rtsp_emit_packet(&emitted[ei], &stream_key, &opts, $&hls_w, $&fmp4_rec, do_rec)
-            }
-            emitted = []live.LivePacket{}
-        }
-        depack.flush_video_au($&emitted)
-        for ei in 0:emitted.len {
-            rtsp_emit_packet(&emitted[ei], &stream_key, &opts, $&hls_w, $&fmp4_rec, do_rec)
-        }
-        if opts.write_hls {
-            if opts.has_hub {
-                hls_w.set_daterange_tags(&opts.hub.get_daterange_tags(stream_key + ""))
-            }
-            _ := hls_w.finish()
-        }
-        if do_rec { _ := fmp4_rec.finish() }
-        if opts.has_hub { opts.hub.publish_stop(stream_key + "") }
-        if opts.webhook_unpublish.len > 0 {
-            xu rtsp_fire_webhook(opts.webhook_unpublish + "", "unpublish", stream_key + "")
-        }
+        rtsp_run_record_loop($&conn, &opts, &stream_key, v_ch, a_ch, ann_sr, &ann_sps, &ann_pps, &ann_v_extra, &ann_a_extra)
     }
 
     close_fd_quiet(cfd)
@@ -2817,18 +2815,24 @@ fn rtsp_session_worker_tracked(cfd int, opts RtspServerOptions, done_ch chan int
 }
 
 pub fn serve_rtsp(opts &RtspServerOptions) int {
+    platform.mark_daemon_scheduler_active()
     live.ignore_sigpipe()
     _ := pool.set_max_procs(8)
     lfd := net.listen(opts.listen_addr + "") >>>
     println("xum serve --rtsp: listening on rtsp://" + opts.listen_addr + "/live/<stream> (TCP Interleaved ANNOUNCE/RECORD & DESCRIBE/PLAY)")
     track_done := opts.max_sessions > 0
-    done_ch := chan int{cap: 64}
+    $cap_n := 64
+    if opts.max_sessions > cap_n { cap_n = opts.max_sessions }
+    done_ch := chan int{cap: cap_n}
     $accepted := 0
     while true {
         if opts.max_sessions > 0 && accepted >= opts.max_sessions { <- }
         cfd := net.accept(lfd) >>> (err) {
-            close_fd_quiet(lfd)
-            >> errors.new("rtsp server accept failed: " + err.msg())
+            em := err.msg()
+            if strings.contains(&em, "closed") || strings.contains(&em, "invalid") { <- }
+            if opts.verbose { eprintln("rtsp accept warn: " + em) }
+            time.sleep(10 * 1000000)
+            ->
         }
         _ := os.set_sock_timeout(cfd, 30000000000) >>> (e) {
             _ := e.msg()

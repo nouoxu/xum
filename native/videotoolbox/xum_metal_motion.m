@@ -802,38 +802,40 @@ int64_t xum_mot_feed(void *handle, const uint8_t *pkt, int64_t sz,
     m->inflight_held++;
     pthread_mutex_unlock(&m->dec_lock);
 
-    CMBlockBufferRef bb = NULL;
-    OSStatus st = CMBlockBufferCreateWithMemoryBlock(
-        kCFAllocatorDefault, NULL, (size_t)sz, kCFAllocatorDefault, NULL, 0, (size_t)sz, 0, &bb);
-    if (st != kCMBlockBufferNoErr || !bb) {
-        pthread_mutex_lock(&m->dec_lock); if (m->inflight_held > 0) m->inflight_held--; pthread_mutex_unlock(&m->dec_lock);
-        dispatch_semaphore_signal(m->dec_sem);
-        return -2;
-    }
-    CMBlockBufferReplaceDataBytes(pkt, bb, 0, (size_t)sz);
-    int32_t tscale = (ts > 0) ? (int32_t)ts : 90000;
-    CMSampleTimingInfo timing = {
-        .duration = (dur > 0) ? CMTimeMake(dur, tscale) : kCMTimeInvalid,
-        .presentationTimeStamp = CMTimeMake(pts, tscale),
-        .decodeTimeStamp = CMTimeMake(dts, tscale)
-    };
-    size_t sample_sz = (size_t)sz;
-    CMSampleBufferRef sbuf = NULL;
-    st = CMSampleBufferCreateReady(kCFAllocatorDefault, bb, m->dec_fmt, 1, 1, &timing, 1, &sample_sz, &sbuf);
-    CFRelease(bb);
-    if (st != noErr || !sbuf) {
-        pthread_mutex_lock(&m->dec_lock); if (m->inflight_held > 0) m->inflight_held--; pthread_mutex_unlock(&m->dec_lock);
-        dispatch_semaphore_signal(m->dec_sem);
-        return -3;
-    }
-    VTDecodeFrameFlags fl = kVTDecodeFrame_EnableAsynchronousDecompression | kVTDecodeFrame_EnableTemporalProcessing;
-    VTDecodeInfoFlags ofl = 0;
-    st = VTDecompressionSessionDecodeFrame(m->dec_session, sbuf, fl, NULL, &ofl);
-    CFRelease(sbuf);
-    if (st != noErr) {
-        pthread_mutex_lock(&m->dec_lock); if (m->inflight_held > 0) m->inflight_held--; pthread_mutex_unlock(&m->dec_lock);
-        dispatch_semaphore_signal(m->dec_sem);
-        return (int64_t)st;
+    @autoreleasepool {
+        CMBlockBufferRef bb = NULL;
+        OSStatus st = CMBlockBufferCreateWithMemoryBlock(
+            kCFAllocatorDefault, NULL, (size_t)sz, kCFAllocatorDefault, NULL, 0, (size_t)sz, 0, &bb);
+        if (st != kCMBlockBufferNoErr || !bb) {
+            pthread_mutex_lock(&m->dec_lock); if (m->inflight_held > 0) m->inflight_held--; pthread_mutex_unlock(&m->dec_lock);
+            dispatch_semaphore_signal(m->dec_sem);
+            return -2;
+        }
+        CMBlockBufferReplaceDataBytes(pkt, bb, 0, (size_t)sz);
+        int32_t tscale = (ts > 0) ? (int32_t)ts : 90000;
+        CMSampleTimingInfo timing = {
+            .duration = (dur > 0) ? CMTimeMake(dur, tscale) : kCMTimeInvalid,
+            .presentationTimeStamp = CMTimeMake(pts, tscale),
+            .decodeTimeStamp = CMTimeMake(dts, tscale)
+        };
+        size_t sample_sz = (size_t)sz;
+        CMSampleBufferRef sbuf = NULL;
+        st = CMSampleBufferCreateReady(kCFAllocatorDefault, bb, m->dec_fmt, 1, 1, &timing, 1, &sample_sz, &sbuf);
+        CFRelease(bb);
+        if (st != noErr || !sbuf) {
+            pthread_mutex_lock(&m->dec_lock); if (m->inflight_held > 0) m->inflight_held--; pthread_mutex_unlock(&m->dec_lock);
+            dispatch_semaphore_signal(m->dec_sem);
+            return -3;
+        }
+        VTDecodeFrameFlags fl = kVTDecodeFrame_EnableAsynchronousDecompression | kVTDecodeFrame_EnableTemporalProcessing;
+        VTDecodeInfoFlags ofl = 0;
+        st = VTDecompressionSessionDecodeFrame(m->dec_session, sbuf, fl, NULL, &ofl);
+        CFRelease(sbuf);
+        if (st != noErr) {
+            pthread_mutex_lock(&m->dec_lock); if (m->inflight_held > 0) m->inflight_held--; pthread_mutex_unlock(&m->dec_lock);
+            dispatch_semaphore_signal(m->dec_sem);
+            return (int64_t)st;
+        }
     }
     return 0;
 }
@@ -1134,6 +1136,11 @@ void xum_mot_destroy(void *handle) {
         pthread_mutex_unlock(&m->dec_lock);
         if (m->prev_pb) CVPixelBufferRelease(m->prev_pb);
         if (m->curr_pb) CVPixelBufferRelease(m->curr_pb);
+        if (m->in_flight_sem) {
+            for (int i = 0; i < 6; i++) dispatch_semaphore_wait(m->in_flight_sem, DISPATCH_TIME_FOREVER);
+            for (int i = 0; i < 6; i++) dispatch_semaphore_signal(m->in_flight_sem);
+        }
+        if (m->enc_serial_q) dispatch_sync(m->enc_serial_q, ^{});
         if (m->enc_session) { VTCompressionSessionInvalidate(m->enc_session); CFRelease(m->enc_session); }
         if (m->dst_pool) CVPixelBufferPoolRelease(m->dst_pool);
         if (m->tex_cache) CFRelease(m->tex_cache);

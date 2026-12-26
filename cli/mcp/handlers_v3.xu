@@ -44,6 +44,20 @@ cfmt #"github.com/xulang-org/xum/cli/fmt"
 // MCP v2.5-v3.5 GPU/VFX/NLE/Optical-Flow/HDR10/3-DoF tool handlers.
 
 fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) string {
+    $r := mcp_v3_group_fx(id_json + "", tname + "", doc, args_n)
+    if r.len > 0 { << r }
+    r = mcp_v3_group_compose(id_json + "", tname + "", doc, args_n)
+    if r.len > 0 { << r }
+    r = mcp_v3_group_grid_time(id_json + "", tname + "", doc, args_n)
+    if r.len > 0 { << r }
+    r = mcp_v3_group_hdr_stab(id_json + "", tname + "", doc, args_n)
+    if r.len > 0 { << r }
+    r = mcp_v3_group_vision_ai(id_json + "", tname + "", doc, args_n)
+    if r.len > 0 { << r }
+    << mcp_v3_group_platform_summary(id_json + "", tname + "", doc, args_n)
+}
+
+fn mcp_v3_group_fx_1(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_fx" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -62,7 +76,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"zero_copy_pct\":" + f2(rep.zero_copy_pct) + ",\"encode_fps\":" + f2(rep.encode_fps) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_compose_transition" {
         na := doc.get(args_n, "input_a")
         nb := doc.get(args_n, "input_b")
@@ -81,7 +94,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"fps\":" + f2(rep.fps) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_fx_plan" {
         ni := doc.get(args_n, "input")
         nf := doc.get(args_n, "fx")
@@ -100,7 +112,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"shader_bytes\":" + strconv.itoa(sh.len) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_fx_audio_reactive" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -120,7 +131,10 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"encode_fps\":" + f2(rep.encode_fps) + "}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v3_group_fx_2(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_colormatch_fast" {
         ni := doc.get(args_n, "input")
         nr := doc.get(args_n, "ref")
@@ -137,7 +151,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"zero_copy_pct\":" + f2(rep.zero_copy_pct) + ",\"elapsed_ms\":" + f2(rep.elapsed_ms) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_shader_parity" {
         $fxs := "oil-paint:0.85,cel-shade:0.80,motion-blur:0.70,crt-curve:0.80,tilt-glitch:0.75,matrix-rain:0.75,spotlight:0.85"
         nf := doc.get(args_n, "fx")
@@ -152,13 +165,13 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"wgsl_fx_bytes\":" + strconv.itoa(wgsl_s.len) + ",\"zero_stubs\":" + bstr(!stubs) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_metal_cache_info" {
         gpu := hw.apple_device_name()
-        j := "{\"gpu\":" + jesc(&gpu) + ",\"binary_archive_enabled\":true,\"dual_binary_cache\":true,\"cache_prefix\":\"/tmp/xum_mtl_cache_\",\"in_process_slots\":32,\"max_lru_files\":32,\"effects\":36,\"presets\":26,\"transitions\":7}"
+        tdir := platform.temp_dir()
+        cpfx := tdir + "/xum_mtl_cache_"
+        j := "{\"gpu\":" + jesc(&gpu) + ",\"binary_archive_enabled\":true,\"dual_binary_cache\":true,\"cache_prefix\":" + jesc(&cpfx) + ",\"in_process_slots\":32,\"max_lru_files\":32,\"effects\":36,\"presets\":26,\"transitions\":7}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_bloom_hq" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -176,7 +189,10 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"encode_fps\":" + f2(rep.encode_fps) + "}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v3_group_fx_3(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_captions_cjk" {
         ni := doc.get(args_n, "input")
         ns := doc.get(args_n, "sub")
@@ -195,7 +211,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"audio_zero_copy\":" + bstr(rep.audio_zero_copy) + ",\"encode_fps\":" + f2(rep.encode_fps) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_banner_cjk" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -214,11 +229,11 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"encode_fps\":" + f2(rep.encode_fps) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_cache_stats" {
         gpu := hw.apple_device_name()
         $cnt := 0
-        listing := os.read_dir("/tmp") >>> (err) { << mcp_err(id_json, -32000, err.msg()) }
+        tdir := platform.temp_dir()
+        listing := os.read_dir(tdir + "") >>> (err) { << mcp_err(id_json, -32000, err.msg()) }
         if listing.len > 0 {
             lines := strings.split(&listing, "\n")
             for k in 0:lines.len {
@@ -232,7 +247,20 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"max_lru_files\":32,\"in_process_slots\":32,\"multipass_fp16_bloom\":true,\"coretext_cjk_zero_copy\":true,\"coretext_parallel_prebake\":true}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v3_group_fx(id_json string, tname string, doc &json.Doc, args_n int) string {
+    r1 := mcp_v3_group_fx_1(id_json + "", tname + "", doc, args_n)
+    if r1.len > 0 { << r1 }
+    r2 := mcp_v3_group_fx_2(id_json + "", tname + "", doc, args_n)
+    if r2.len > 0 { << r2 }
+    r3 := mcp_v3_group_fx_3(id_json + "", tname + "", doc, args_n)
+    if r3.len > 0 { << r3 }
+    << ""
+}
+
+fn mcp_v3_group_compose_1(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_fx_painterly" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -249,7 +277,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"zero_copy_pct\":" + f2(rep.zero_copy_pct) + ",\"encode_fps\":" + f2(rep.encode_fps) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_compare_zerocopy" {
         na := doc.get(args_n, "input_a")
         nb := doc.get(args_n, "input_b")
@@ -267,7 +294,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"encode_fps\":" + f2(rep.encode_fps) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_compose_spin_burn" {
         na := doc.get(args_n, "input_a")
         nb := doc.get(args_n, "input_b")
@@ -286,7 +312,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"fps\":" + f2(rep.fps) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_fx_parallel_reactive" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -306,7 +331,10 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"zero_copy_pct\":" + f2(rep.zero_copy_pct) + ",\"encode_fps\":" + f2(rep.encode_fps) + "}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v3_group_compose_2(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_fx_pingpong" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -324,7 +352,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"encode_fps\":" + f2(rep.encode_fps) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_fx_retro_cyber" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -339,7 +366,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"zero_copy_pct\":" + f2(rep.zero_copy_pct) + ",\"encode_fps\":" + f2(rep.encode_fps) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_layout_zerocopy" {
         ni := doc.get(args_n, "inputs")
         no := doc.get(args_n, "output")
@@ -360,7 +386,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_pipeline_profile" {
         gpu := hw.apple_device_name()
         j := "{\"version\":\"" + cfmt.XUM_VERSION + "\",\"gpu\":" + jesc(&gpu) +
@@ -368,7 +393,10 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"pingpong_2pass_rgba16f\":true,\"pingpong_npass_max\":4,\"bloom_hq_3pass_fp16\":true,\"dual_pipe_binary_cache\":true,\"smart_jobs_auto\":true,\"layout_zero_copy_2cam\":true,\"layout_zero_copy_triptych\":true,\"grid_zero_copy_9cam\":true,\"dual_coretext_cjk_labels\":true,\"visualizer_zero_copy_gpu\":true,\"timelapse_zero_copy_gpu\":true}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v3_group_compose_3(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_visualizer_gpu" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -390,7 +418,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"encode_fps\":" + f2(rep.encode_fps) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_timelapse_zerocopy" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -410,7 +437,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"zero_copy_pct\":" + f2(rep.zero_copy_pct) + ",\"encode_fps\":" + f2(rep.encode_fps) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_fx_v3_cinema" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -428,7 +454,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"encode_fps\":" + f2(rep.encode_fps) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_v3_summary" {
         gpu := hw.apple_device_name()
         j := "{\"version\":\"" + cfmt.XUM_VERSION + "\",\"gpu\":" + jesc(&gpu) +
@@ -436,7 +461,20 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"glsl_wgsl_parity\":\"46/46\",\"visualizer_zero_copy\":true,\"timelapse_zero_copy\":true,\"dual_cjk_labels\":true}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v3_group_compose(id_json string, tname string, doc &json.Doc, args_n int) string {
+    r1 := mcp_v3_group_compose_1(id_json + "", tname + "", doc, args_n)
+    if r1.len > 0 { << r1 }
+    r2 := mcp_v3_group_compose_2(id_json + "", tname + "", doc, args_n)
+    if r2.len > 0 { << r2 }
+    r3 := mcp_v3_group_compose_3(id_json + "", tname + "", doc, args_n)
+    if r3.len > 0 { << r3 }
+    << ""
+}
+
+fn mcp_v3_group_grid_time_1(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_grid_zerocopy" {
         ni := doc.get(args_n, "inputs")
         no := doc.get(args_n, "output")
@@ -461,7 +499,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_triptych_zerocopy" {
         ni := doc.get(args_n, "inputs")
         no := doc.get(args_n, "output")
@@ -484,7 +521,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"encode_fps\":" + f2(rep.encode_fps) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_fx_npass_pingpong" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -502,7 +538,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"encode_fps\":" + f2(rep.encode_fps) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_v31_summary" {
         gpu := hw.apple_device_name()
         j := "{\"version\":\"" + cfmt.XUM_VERSION + "\",\"gpu\":" + jesc(&gpu) +
@@ -510,7 +545,10 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"glsl_wgsl_parity\":\"52/52\",\"pingpong_npass_max\":4,\"modular_metal_grid\":true,\"grid_zero_copy\":true,\"triptych_zero_copy\":true,\"visualizer_theme_hud\":true,\"timelapse_trail_modes\":[\"exp\",\"avg\",\"max\"]}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v3_group_grid_time_2(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_fps_flow" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -529,7 +567,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"encode_fps\":" + f2(rep.encode_fps) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_animate_zerocopy" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -548,7 +585,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"fps\":" + f2(rep.fps) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_stabilize_zerocopy" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -565,7 +601,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"fps\":" + f2(rep.fps) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_v32_summary" {
         gpu := hw.apple_device_name()
         j := "{\"version\":\"" + cfmt.XUM_VERSION + "\",\"gpu\":" + jesc(&gpu) +
@@ -573,7 +608,10 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"glsl_wgsl_parity\":\"58/58\",\"pingpong_npass_max\":4,\"modular_metal_motion\":true,\"fps_optical_flow\":true,\"animate_zero_copy\":true,\"stabilize_pass2_zero_copy\":true,\"grid_fit_modes\":[\"cover\",\"contain\",\"stretch\"]}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v3_group_grid_time_3(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_slate_zerocopy" {
         no := doc.get(args_n, "output")
         if no < 0 { << mcp_err(id_json, -32602, "xum_slate_zerocopy requires 'output'") }
@@ -592,7 +630,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"encode_fps\":" + f2(rep.encode_fps) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_reverse_zerocopy" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -608,7 +645,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"fps\":" + f2(rep.fps) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_timeline_zerocopy" {
         nc := doc.get(args_n, "clips")
         no := doc.get(args_n, "output")
@@ -640,7 +676,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_v33_summary" {
         gpu := hw.apple_device_name()
         j := "{\"version\":\"" + cfmt.XUM_VERSION + "\",\"gpu\":" + jesc(&gpu) +
@@ -648,7 +683,20 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"glsl_wgsl_parity\":\"64/64\",\"pingpong_npass_max\":4,\"modular_metal_nle\":true,\"zero_copy_grand_slam\":true,\"slate_zero_copy\":true,\"reverse_zero_copy\":true,\"timeline_zero_copy\":true}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v3_group_grid_time(id_json string, tname string, doc &json.Doc, args_n int) string {
+    r1 := mcp_v3_group_grid_time_1(id_json + "", tname + "", doc, args_n)
+    if r1.len > 0 { << r1 }
+    r2 := mcp_v3_group_grid_time_2(id_json + "", tname + "", doc, args_n)
+    if r2.len > 0 { << r2 }
+    r3 := mcp_v3_group_grid_time_3(id_json + "", tname + "", doc, args_n)
+    if r3.len > 0 { << r3 }
+    << ""
+}
+
+fn mcp_v3_group_hdr_stab_1(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_reverse_long_gop" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -665,7 +713,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"fps\":" + f2(rep.fps) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_timelapse_hdr10" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -685,7 +732,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"encode_fps\":" + f2(rep.encode_fps) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_stabilize_gpu_full" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -702,7 +748,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"fps\":" + f2(rep.fps) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_v34_summary" {
         gpu := hw.apple_device_name()
         j := "{\"version\":\"" + cfmt.XUM_VERSION + "\",\"gpu\":" + jesc(&gpu) +
@@ -710,7 +755,10 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"glsl_wgsl_parity\":\"64/64\",\"pingpong_npass_max\":4,\"unbounded_gop_reverse\":true,\"pyramid_8x8_flow\":true,\"full_gpu_stabilize\":true,\"range_seek_audio\":true,\"hdr10_timelapse\":true}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v3_group_hdr_stab_2(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_stabilize_3dof" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -730,7 +778,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_fps_hdr10" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -749,7 +796,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_reverse_hdr10" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -765,7 +811,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"fps\":" + f2(rep.fps) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_v35_summary" {
         gpu := hw.apple_device_name()
         j := "{\"version\":\"" + cfmt.XUM_VERSION + "\",\"gpu\":" + jesc(&gpu) +
@@ -773,7 +818,10 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"glsl_wgsl_parity\":\"76/76\",\"stabilize_3dof_roll\":true,\"hdr10_motion_nle\":true,\"native_metal_modules\":7,\"modular_mcp\":true}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v3_group_hdr_stab_3(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_compose_hdr10" {
         na := doc.get(args_n, "input_a")
         nb := doc.get(args_n, "input_b")
@@ -792,7 +840,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"fps\":" + f2(rep.fps) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_grid_hdr10" {
         ni := doc.get(args_n, "inputs")
         no := doc.get(args_n, "output")
@@ -815,7 +862,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_stabilize_ransac" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -835,7 +881,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_v36_summary" {
         gpu := hw.apple_device_name()
         j := "{\"version\":\"" + cfmt.XUM_VERSION + "\",\"gpu\":" + jesc(&gpu) +
@@ -843,7 +888,20 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"glsl_wgsl_parity\":\"76/76\",\"stabilize_ransac_3dof\":true,\"hdr10_grand_slam\":true,\"native_metal_modules\":8,\"modular_mcp\":true}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v3_group_hdr_stab(id_json string, tname string, doc &json.Doc, args_n int) string {
+    r1 := mcp_v3_group_hdr_stab_1(id_json + "", tname + "", doc, args_n)
+    if r1.len > 0 { << r1 }
+    r2 := mcp_v3_group_hdr_stab_2(id_json + "", tname + "", doc, args_n)
+    if r2.len > 0 { << r2 }
+    r3 := mcp_v3_group_hdr_stab_3(id_json + "", tname + "", doc, args_n)
+    if r3.len > 0 { << r3 }
+    << ""
+}
+
+fn mcp_v3_group_vision_ai_1(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_ocr" {
         ni := doc.get(args_n, "input")
         if ni < 0 { << mcp_err(id_json, -32602, "xum_ocr requires 'input'") }
@@ -871,7 +929,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
         j = j + "]}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_smart_thumb" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -890,7 +947,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"elapsed_ms\":" + f2(rep.elapsed_ms) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_auto_reframe" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -929,7 +985,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_auto_redact" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -952,7 +1007,10 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"fps\":" + f2(rep.fps) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v3_group_vision_ai_2(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_bg_matte" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -973,7 +1031,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_audio_events" {
         ni := doc.get(args_n, "input")
         if ni < 0 { << mcp_err(id_json, -32602, "xum_audio_events requires 'input'") }
@@ -997,7 +1054,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
         j = j + "],\"elapsed_ms\":" + f2(rep.elapsed_ms) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_digest" {
         $ni := doc.get(args_n, "input")
         if ni < 0 { ni = doc.get(args_n, "path") }
@@ -1028,7 +1084,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
         }
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_v37_summary" {
         gpu := hw.apple_device_name()
         j := "{\"version\":\"" + cfmt.XUM_VERSION + "\",\"gpu\":" + jesc(&gpu) +
@@ -1039,7 +1094,10 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"glsl_wgsl_parity\":\"76/76\",\"native_metal_modules\":9,\"modular_mcp\":true}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v3_group_vision_ai_3(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_coreml" {
         nm := doc.get(args_n, "model")
         if nm < 0 { << mcp_err(id_json, -32602, "xum_coreml requires 'model'") }
@@ -1062,7 +1120,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
         j := cmd_ai.format_coreml_json(&rep)
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_transcribe" {
         ni := doc.get(args_n, "input")
         if ni < 0 { << mcp_err(id_json, -32602, "xum_transcribe requires 'input'") }
@@ -1079,7 +1136,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
         j := transcribe.format_transcript_json(&rep)
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_text_edit" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -1099,7 +1155,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
         j := cmd_ai.format_text_edit_json(&rep)
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_verify_edit" {
         $na := doc.get(args_n, "after")
         if na < 0 { na = doc.get(args_n, "input") }
@@ -1120,7 +1175,10 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
         j := cmd_ai.format_verify_json(&rep)
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v3_group_vision_ai_4(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_v38_summary" {
         gpu := hw.apple_device_name()
         j := "{\"version\":\"" + cfmt.XUM_VERSION + "\",\"gpu\":" + jesc(&gpu) +
@@ -1133,7 +1191,22 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"glsl_wgsl_parity\":\"76/76\",\"native_metal_modules\":10,\"modular_mcp\":true}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v3_group_vision_ai(id_json string, tname string, doc &json.Doc, args_n int) string {
+    r1 := mcp_v3_group_vision_ai_1(id_json + "", tname + "", doc, args_n)
+    if r1.len > 0 { << r1 }
+    r2 := mcp_v3_group_vision_ai_2(id_json + "", tname + "", doc, args_n)
+    if r2.len > 0 { << r2 }
+    r3 := mcp_v3_group_vision_ai_3(id_json + "", tname + "", doc, args_n)
+    if r3.len > 0 { << r3 }
+    r4 := mcp_v3_group_vision_ai_4(id_json + "", tname + "", doc, args_n)
+    if r4.len > 0 { << r4 }
+    << ""
+}
+
+fn mcp_v3_group_platform_summary_1(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_platform" {
         nio := doc.get(args_n, "inspect_onnx")
         if nio >= 0 {
@@ -1151,7 +1224,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
         js := cmd_ai.build_platform_json()
         << mcp_ok_text(id_json, &js)
     }
-
     if tname == "xum_v39_summary" {
         os_n := platform.os_name()
         $gpu := hw.apple_device_name()
@@ -1166,7 +1238,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"glsl_wgsl_parity\":\"76/76\",\"native_metal_modules\":10,\"modular_mcp\":true}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_onnx" {
         nm := doc.get(args_n, "model")
         if nm < 0 { << mcp_err(id_json, -32602, "xum_onnx requires 'model'") }
@@ -1182,7 +1253,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
         j := cmd_ai.format_onnx_json(&rep)
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_imgfx" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -1213,7 +1283,10 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
         j := cmd_ai.format_imgfx_json(&rep)
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v3_group_platform_summary_2(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_v40_summary" {
         os_n := platform.os_name()
         $gpu := hw.apple_device_name()
@@ -1225,7 +1298,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"native_metal_modules\":10,\"ocr_backend\":" + jesc(&vision.ocr_backend_name()) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_portable_video" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -1264,7 +1336,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"total_ms\":" + f2(rep.total_ms) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_v41_summary" {
         os_n := platform.os_name()
         $gpu := hw.apple_device_name()
@@ -1277,7 +1348,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"native_metal_modules\":10}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_v42_summary" {
         os_n := platform.os_name()
         $gpu := hw.apple_device_name()
@@ -1291,7 +1361,10 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"native_metal_modules\":10}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v3_group_platform_summary_3(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_v43_summary" {
         os_n := platform.os_name()
         $gpu := hw.apple_device_name()
@@ -1306,7 +1379,6 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"native_metal_modules\":10}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_v44_summary" {
         os_n := platform.os_name()
         $gpu := hw.apple_device_name()
@@ -1324,22 +1396,34 @@ fn mcp_handle_v3_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"native_metal_modules\":10}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_v45_summary" {
         j := v45_summary_json()
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_v46_summary" {
         j := v46_summary_json()
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v3_group_platform_summary_4(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_v50_summary" {
         j := v50_summary_json()
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v3_group_platform_summary(id_json string, tname string, doc &json.Doc, args_n int) string {
+    r1 := mcp_v3_group_platform_summary_1(id_json + "", tname + "", doc, args_n)
+    if r1.len > 0 { << r1 }
+    r2 := mcp_v3_group_platform_summary_2(id_json + "", tname + "", doc, args_n)
+    if r2.len > 0 { << r2 }
+    r3 := mcp_v3_group_platform_summary_3(id_json + "", tname + "", doc, args_n)
+    if r3.len > 0 { << r3 }
+    r4 := mcp_v3_group_platform_summary_4(id_json + "", tname + "", doc, args_n)
+    if r4.len > 0 { << r4 }
     << ""
 }
 

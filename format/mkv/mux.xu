@@ -893,6 +893,8 @@ pub fn write_mkv_dual_meta(src0 &mmap.Mapping, src1 &mmap.Mapping, streams &[]me
     $cue_times := []int{}
     $cue_tracks := []int{}
     $cue_positions := []int{}
+    len0 := src0.len()
+    len1 := src1.len()
     $base0 := ffi.null()
     $base1 := ffi.null()
     $sb_scratch := ffi.null()
@@ -900,6 +902,11 @@ pub fn write_mkv_dual_meta(src0 &mmap.Mapping, src1 &mmap.Mapping, streams &[]me
         base0 = src0.raw_ptr()
         base1 = src1.raw_ptr()
         sb_scratch = ffi.malloc(32)
+    }
+    if ffi.is_null(sb_scratch) {
+        close_mkv_writer($&mw)
+        _ := fout.close()
+        >> errors.new("mkv mux: out of memory")
     }
 
     while true {
@@ -981,6 +988,14 @@ pub fn write_mkv_dual_meta(src0 &mmap.Mapping, src1 &mmap.Mapping, streams &[]me
             if ent.size > 0 {
                 $sid := 0
                 if best_s < stream_src.len { sid = stream_src[best_s] }
+                $src_lim := len0
+                if sid == 1 { src_lim = len1 }
+                if ent.offset < 0 || ent.offset > src_lim - ent.size {
+                    unsafe { if !ffi.is_null(sb_scratch) { ffi.free(sb_scratch) } }
+                    close_mkv_writer($&mw)
+                    _ := fout.close()
+                    >> errors.new("mkv mux: sample offset/size out of bounds")
+                }
                 unsafe {
                     if sid == 1 {
                         _ := mkv_write_ptr($&mw, ffi.offset(base1, ent.offset), ent.size) >>> (err) {
@@ -1010,6 +1025,14 @@ pub fn write_mkv_dual_meta(src0 &mmap.Mapping, src1 &mmap.Mapping, streams &[]me
             sb_body_len := tr_vlen + 3 + ent.size
             $sid := 0
             if best_s < stream_src.len { sid = stream_src[best_s] }
+            $src_lim := len0
+            if sid == 1 { src_lim = len1 }
+            if ent.size < 0 || ent.offset < 0 || ent.offset > src_lim - ent.size {
+                unsafe { if !ffi.is_null(sb_scratch) { ffi.free(sb_scratch) } }
+                close_mkv_writer($&mw)
+                _ := fout.close()
+                >> errors.new("mkv mux: sample offset/size out of bounds")
+            }
             unsafe {
                 ffi.write_u8(sb_scratch, 0, u8(ID_SIMPLE_BLOCK & 255))
                 $hp := mkv_put_vint_ptr(sb_scratch, 1, sb_body_len)

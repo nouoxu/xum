@@ -47,8 +47,7 @@ static void ensure_av1_plugin(void) {
         int n = 0;
         if (env_p && env_p[0]) cands[n++] = env_p;
         if (sibling[0]) cands[n++] = sibling;
-        cands[n++] = "native/libxum_av1_plugin.dylib";
-        cands[n++] = "libxum_av1_plugin.dylib";
+        cands[n++] = "@rpath/libxum_av1_plugin.dylib";
         cands[n++] = NULL;
         void *h = NULL;
         for (int i = 0; cands[i] != NULL; i++) {
@@ -855,8 +854,9 @@ static void process_and_encode_frame(XumApplePipe *p, CVPixelBufferRef srcPB, in
         id<MTLTexture> activeStage = nil;
         if (p->pingpong_hops > 0 && p->stage_pso[0]) {
             uint32_t sslot = (p->stage_ring_idx++) & 3u;
-            id<MTLTexture> texA = p->stage_tex_a[sslot];
-            id<MTLTexture> texB = p->stage_tex_b[sslot];
+            id<MTLTexture> texA = p->stage_tex_a[0];
+            id<MTLTexture> texB = p->stage_tex_b[0];
+            (void)sslot;
             if (texA) {
                 MTLSize sGrid = MTLSizeMake((uint32_t)dw, (uint32_t)dh, 1);
                 MTLSize sTg = MTLSizeMake(16, 16, 1);
@@ -1286,11 +1286,13 @@ void *xum_pipe_create(const XumPipeConfig *cfg,
                                                                                                      width:sw_p height:sh_p mipmapped:NO];
                     std_p.storageMode = MTLStorageModePrivate;
                     std_p.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
-                    for (int si = 0; si < 4; si++) {
-                        p->stage_tex_a[si] = [p->mtl_device newTextureWithDescriptor:std_p];
-                        if (built_hops >= 2) {
-                            p->stage_tex_b[si] = [p->mtl_device newTextureWithDescriptor:std_p];
-                        }
+                    p->stage_tex_a[0] = [p->mtl_device newTextureWithDescriptor:std_p];
+                    if (built_hops >= 2) {
+                        p->stage_tex_b[0] = [p->mtl_device newTextureWithDescriptor:std_p];
+                    }
+                    for (int si = 1; si < 4; si++) {
+                        p->stage_tex_a[si] = p->stage_tex_a[0];
+                        p->stage_tex_b[si] = p->stage_tex_b[0];
                     }
                     p->pingpong_hops = built_hops;
                 }

@@ -1,11 +1,13 @@
 @"github.com/xulang-org/xum/format/bitstream"
 
 #errors
+#ffi
 #os
 #os/mmap
 #strconv
 #strings
 media #"github.com/xulang-org/xum/core/media"
+platform #"github.com/xulang-org/xum/core/platform"
 
 const BSF_KNOWN_CSV = "aac_adtstoasc,av1_metadata,chomp,dca_core,dump_extra,extract_extradata,filter_units,h264_metadata,h264_mp4toannexb,hevc_metadata,hevc_mp4toannexb,mpeg2_metadata,noise,prores_metadata,remove_extra,setts,truehd_core,vp9_superframe,vp9_superframe_split"
 
@@ -736,9 +738,9 @@ fn build_av1c_from_seq_obu(seq_obu &[]u8) []u8 {
     << ed
 }
 
-fn apply_single_bsf(spec &BsfSpec, st $&media.StreamInfo, pkts_in &[][]u8, rng_state $&int) [][]u8 {
+fn apply_bsf_g1(spec &BsfSpec, nm_in &string, st $&media.StreamInfo, pkts_in &[][]u8, rng_state $&int) [][]u8 {
+    nm := *nm_in + ""
     $pkts := clone_pkt_vec(pkts_in)
-    nm := spec.name + ""
     if nm == "chomp" {
         for i in 0:pkts.len {
             p := &pkts[i]
@@ -752,7 +754,6 @@ fn apply_single_bsf(spec &BsfSpec, st $&media.StreamInfo, pkts_in &[][]u8, rng_s
         }
         << pkts
     }
-
     if nm == "noise" {
         amt_s := get_bsf_opt(&spec.opts, "amount")
         amt := atoi_bsf(&amt_s, 0)
@@ -796,7 +797,6 @@ fn apply_single_bsf(spec &BsfSpec, st $&media.StreamInfo, pkts_in &[][]u8, rng_s
         st.samples = keep_samps
         << keep_pkts
     }
-
     if nm == "filter_units" {
         pass_s := get_bsf_opt(&spec.opts, "pass_types")
         rem_s := get_bsf_opt(&spec.opts, "remove_types")
@@ -841,7 +841,6 @@ fn apply_single_bsf(spec &BsfSpec, st $&media.StreamInfo, pkts_in &[][]u8, rng_s
         }
         << prune_empty_packets(st, &pkts)
     }
-
     if nm == "h264_mp4toannexb" || nm == "hevc_mp4toannexb" {
         ls := st.nalu_len_size
         sets := extract_extradata_nalus(st.codec, &st.extradata)
@@ -868,7 +867,12 @@ fn apply_single_bsf(spec &BsfSpec, st $&media.StreamInfo, pkts_in &[][]u8, rng_s
         }
         << pkts
     }
+    << pkts
+}
 
+fn apply_bsf_g2(spec &BsfSpec, nm_in &string, st $&media.StreamInfo, pkts_in &[][]u8, rng_state $&int) [][]u8 {
+    nm := *nm_in + ""
+    $pkts := clone_pkt_vec(pkts_in)
     if nm == "h264_metadata" || nm == "hevc_metadata" {
         aud_raw := get_bsf_opt(&spec.opts, "aud")
         aud := strings.to_lower(&aud_raw)
@@ -932,7 +936,6 @@ fn apply_single_bsf(spec &BsfSpec, st $&media.StreamInfo, pkts_in &[][]u8, rng_s
         }
         << pkts
     }
-
     if nm == "av1_metadata" {
         td_raw := get_bsf_opt(&spec.opts, "td")
         td := strings.to_lower(&td_raw)
@@ -985,7 +988,6 @@ fn apply_single_bsf(spec &BsfSpec, st $&media.StreamInfo, pkts_in &[][]u8, rng_s
         }
         << pkts
     }
-
     if nm == "prores_metadata" {
         $pri_s := get_bsf_opt(&spec.opts, "color_primaries")
         if pri_s.len == 0 { pri_s = get_bsf_opt(&spec.opts, "colour_primaries") }
@@ -1022,7 +1024,6 @@ fn apply_single_bsf(spec &BsfSpec, st $&media.StreamInfo, pkts_in &[][]u8, rng_s
         }
         << pkts
     }
-
     if nm == "mpeg2_metadata" {
         $pri_s := get_bsf_opt(&spec.opts, "colour_primaries")
         if pri_s.len == 0 { pri_s = get_bsf_opt(&spec.opts, "color_primaries") }
@@ -1073,7 +1074,12 @@ fn apply_single_bsf(spec &BsfSpec, st $&media.StreamInfo, pkts_in &[][]u8, rng_s
         }
         << pkts
     }
+    << pkts
+}
 
+fn apply_bsf_g3(spec &BsfSpec, nm_in &string, st $&media.StreamInfo, pkts_in &[][]u8, rng_state $&int) [][]u8 {
+    nm := *nm_in + ""
+    $pkts := clone_pkt_vec(pkts_in)
     if nm == "vp9_superframe_split" {
         $out_pkts := [][]u8{}
         $out_samps := []media.SampleEntry{}
@@ -1167,7 +1173,6 @@ fn apply_single_bsf(spec &BsfSpec, st $&media.StreamInfo, pkts_in &[][]u8, rng_s
         st.samples = out_samps
         << out_pkts
     }
-
     if nm == "vp9_superframe" {
         // Merge leading non-shown VP9 frames into a VP9 superframe with trailing index
         $out_pkts := [][]u8{}
@@ -1224,7 +1229,6 @@ fn apply_single_bsf(spec &BsfSpec, st $&media.StreamInfo, pkts_in &[][]u8, rng_s
         st.samples = out_samps
         << out_pkts
     }
-
     if nm == "extract_extradata" {
         rem_opt := get_bsf_opt(&spec.opts, "remove")
         do_rem := (rem_opt == "1" || rem_opt == "true")
@@ -1300,7 +1304,6 @@ fn apply_single_bsf(spec &BsfSpec, st $&media.StreamInfo, pkts_in &[][]u8, rng_s
         if do_rem { << prune_empty_packets(st, &pkts) }
         << pkts
     }
-
     if nm == "dump_extra" {
         freq_raw := get_bsf_opt(&spec.opts, "freq")
         freq := strings.to_lower(&freq_raw)
@@ -1327,7 +1330,12 @@ fn apply_single_bsf(spec &BsfSpec, st $&media.StreamInfo, pkts_in &[][]u8, rng_s
         }
         << pkts
     }
+    << pkts
+}
 
+fn apply_bsf_g4(spec &BsfSpec, nm_in &string, st $&media.StreamInfo, pkts_in &[][]u8, rng_state $&int) [][]u8 {
+    nm := *nm_in + ""
+    $pkts := clone_pkt_vec(pkts_in)
     if nm == "remove_extra" {
         freq_raw := get_bsf_opt(&spec.opts, "freq")
         freq := strings.to_lower(&freq_raw)
@@ -1372,7 +1380,6 @@ fn apply_single_bsf(spec &BsfSpec, st $&media.StreamInfo, pkts_in &[][]u8, rng_s
         }
         << prune_empty_packets(st, &pkts)
     }
-
     if nm == "aac_adtstoasc" {
         for i in 0:pkts.len {
             p := &pkts[i]
@@ -1404,11 +1411,9 @@ fn apply_single_bsf(spec &BsfSpec, st $&media.StreamInfo, pkts_in &[][]u8, rng_s
         }
         << prune_empty_packets(st, &pkts)
     }
-
     if nm == "truehd_core" {
         >> errors.new("bitstream: truehd_core packet stripping is not yet supported")
     }
-
     if nm == "dca_core" {
         // Strip DTS-HD extension sync (0x64 0x58 0x20 0x25) leaving DTS core frame
         for i in 0:pkts.len {
@@ -1429,7 +1434,12 @@ fn apply_single_bsf(spec &BsfSpec, st $&media.StreamInfo, pkts_in &[][]u8, rng_s
         }
         << pkts
     }
+    << pkts
+}
 
+fn apply_bsf_g5(spec &BsfSpec, nm_in &string, st $&media.StreamInfo, pkts_in &[][]u8, rng_state $&int) [][]u8 {
+    nm := *nm_in + ""
+    $pkts := clone_pkt_vec(pkts_in)
     if nm == "setts" {
         ts_e := get_bsf_opt(&spec.opts, "ts")
         pts_e := get_bsf_opt(&spec.opts, "pts")
@@ -1482,6 +1492,28 @@ fn apply_single_bsf(spec &BsfSpec, st $&media.StreamInfo, pkts_in &[][]u8, rng_s
     << pkts
 }
 
+fn apply_single_bsf(spec &BsfSpec, st $&media.StreamInfo, pkts_in &[][]u8, rng_state $&int) [][]u8 {
+    nm := spec.name + ""
+
+    if (nm == "chomp") || (nm == "noise") || (nm == "filter_units") || (nm == "h264_mp4toannexb" || nm == "hevc_mp4toannexb") {
+        << apply_bsf_g1(spec, &nm, st, pkts_in, rng_state)
+    }
+    if (nm == "h264_metadata" || nm == "hevc_metadata") || (nm == "av1_metadata") || (nm == "prores_metadata") || (nm == "mpeg2_metadata") {
+        << apply_bsf_g2(spec, &nm, st, pkts_in, rng_state)
+    }
+    if (nm == "vp9_superframe_split") || (nm == "vp9_superframe") || (nm == "extract_extradata") || (nm == "dump_extra") {
+        << apply_bsf_g3(spec, &nm, st, pkts_in, rng_state)
+    }
+    if (nm == "remove_extra") || (nm == "aac_adtstoasc") || (nm == "truehd_core") || (nm == "dca_core") {
+        << apply_bsf_g4(spec, &nm, st, pkts_in, rng_state)
+    }
+    if (nm == "setts") {
+        << apply_bsf_g5(spec, &nm, st, pkts_in, rng_state)
+    }
+    $pkts := clone_pkt_vec(pkts_in)
+    << pkts
+}
+
 fn spec_list_requires_rewrite(specs &[]BsfSpec) bool {
     << specs.len > 0
 }
@@ -1504,10 +1536,32 @@ pub fn apply_bsf_chain_to_streams(src &mmap.Mapping, streams $&[]media.StreamInf
         << false
     }
 
+    $any_target := false
+    for si in 0:streams.len {
+        kind := streams[si].kind
+        if (kind == media.TRACK_VIDEO && v_specs.len > 0) ||
+           (kind == media.TRACK_AUDIO && a_specs.len > 0) {
+            any_target = true
+            <-
+        }
+    }
+    if !any_target {
+        << false
+    }
+
     $fout := os.create(out_es_path + "") >>>
+    fd := fout.descriptor() >>> (err) {
+        close_bsf_file_q($&fout)
+        os.remove(out_es_path + "") >>> (e2) {
+            _ := e2.msg()
+            >> errors.new(err.msg())
+        }
+        >> errors.new(err.msg())
+    }
     $write_off := 0
     $rng := 135792468
     $any_modified := false
+    src_len := src.len()
 
     for si in 0:streams.len {
         st := $&streams[si]
@@ -1518,6 +1572,28 @@ pub fn apply_bsf_chain_to_streams(src &mmap.Mapping, streams $&[]media.StreamInf
             for k in 0:a_specs.len { specs.push(a_specs[k]) }
         }
 
+        if specs.len == 0 {
+            for j in 0:st.samples.len {
+                ent := st.samples[j]
+                if ent.size > 0 && ent.offset >= 0 && ent.offset <= src_len - ent.size {
+                    _ := platform.write_mmap_to_file(src, &fout, ent.offset, ent.size) >>> (err) {
+                        close_bsf_file_q($&fout)
+                        os.remove(out_es_path + "") >>> (e2) {
+                            _ := e2.msg()
+                            >> errors.new(err.msg())
+                        }
+                        >> errors.new(err.msg())
+                    }
+                    st.samples[j].offset = write_off
+                    write_off += ent.size
+                } else {
+                    st.samples[j].offset = write_off
+                    st.samples[j].size = 0
+                }
+            }
+            ->
+        }
+
         $pkts := [][]u8{}
         pkts.reserve(st.samples.len)
         for j in 0:st.samples.len {
@@ -1525,17 +1601,15 @@ pub fn apply_bsf_chain_to_streams(src &mmap.Mapping, streams $&[]media.StreamInf
             pkts.push(copy_packet_bytes(src, ent.offset, ent.size))
         }
 
-        if specs.len > 0 {
-            any_modified = true
-            for bi in 0:specs.len {
-                pkts = apply_single_bsf(&specs[bi], st, &pkts, $&rng) >>> (err) {
-                    close_bsf_file_q($&fout)
-                    os.remove(out_es_path + "") >>> (e2) {
-                        _ := e2.msg()
-                        >> errors.new(err.msg())
-                    }
+        any_modified = true
+        for bi in 0:specs.len {
+            pkts = apply_single_bsf(&specs[bi], st, &pkts, $&rng) >>> (err) {
+                close_bsf_file_q($&fout)
+                os.remove(out_es_path + "") >>> (e2) {
+                    _ := e2.msg()
                     >> errors.new(err.msg())
                 }
+                >> errors.new(err.msg())
             }
         }
 
@@ -1544,11 +1618,15 @@ pub fn apply_bsf_chain_to_streams(src &mmap.Mapping, streams $&[]media.StreamInf
         for j in 0:cnt {
             p := &pkts[j]
             if p.len > 0 {
-                $s := make_string(p.len)
-                for b_i in 0:p.len { s[b_i] = int(p[b_i]) & 255 }
-                _ := fout.write(s) >>> (err) {
-                    close_bsf_file_q($&fout)
-                    >> errors.new(err.msg())
+                unsafe {
+                    _ := platform.write_raw_fd(fd, ffi.bytes_ptr(p), p.len) >>> (err) {
+                        close_bsf_file_q($&fout)
+                        os.remove(out_es_path + "") >>> (e2) {
+                            _ := e2.msg()
+                            >> errors.new(err.msg())
+                        }
+                        >> errors.new(err.msg())
+                    }
                 }
             }
             st.samples[j].offset = write_off

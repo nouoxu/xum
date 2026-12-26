@@ -11,6 +11,7 @@ imgcol #image/color
 #strings
 #sync/pool
 loudness #"github.com/xulang-org/xum/dsp/loudness"
+platform #"github.com/xulang-org/xum/core/platform"
 enhance #"github.com/xulang-org/xum/dsp/enhance"
 hw #"github.com/xulang-org/xum/codec/hw"
 
@@ -261,9 +262,8 @@ pub fn generate_spectrogram_png(input_path string, output_path string,
             mono[i] = (da.pcm[i * 2] + da.pcm[i * 2 + 1]) * half_f
         }
     } else {
-        half_f := f32(0.5)
         for i in 0:n_frames {
-            mono[i] = (da.pcm[i * ch] + da.pcm[i * ch + 1]) * half_f
+            mono[i] = loudness.downmix_frame_mono_f32(&da.pcm, i * ch, ch)
         }
     }
 
@@ -332,7 +332,7 @@ pub fn generate_spectrogram_png(input_path string, output_path string,
             }
         }
     }
-    if actual > 1 { pool.stop_scheduler() }
+    if actual > 1 && platform.should_manage_cli_scheduler() { pool.stop_scheduler() }
 
     // Draw subtle horizontal frequency guide lines (25%, 50%, 75%) and right-side dB colorbar
     grid_c := imgcol.rgba8(255, 255, 255, 45)

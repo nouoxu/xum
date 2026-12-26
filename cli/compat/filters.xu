@@ -739,23 +739,11 @@ fn read_textfile_quiet(path string) string {
     }
 }
 
-fn parse_single_vf(raw_item &string, plan $&FfPlan) {
-    item := strip_stream_labels(raw_item)
-    if item.len == 0 { << }
-    $fname := ""
-    $body := ""
-    split_filter_name_body(&item, $&fname, $&body)
-    low_body := strings.to_lower(&body)
-
-    $en_s := 0.0
-    $en_e := 0.0
-    if extract_enable_window(&body, $&en_s, $&en_e) {
-        if fname != "drawtext" {
-            plan.spec.fx_start = en_s
-            plan.spec.fx_end = en_e
-        }
-    }
-
+fn parse_vf_g1(fname_in &string, body_in &string, low_body_in &string, item_in &string, plan $&FfPlan) bool {
+    fname := *fname_in + ""
+    body := *body_in + ""
+    low_body := *low_body_in + ""
+    item := *item_in + ""
     if fname == "hflip" {
         plan.spec.flip_h = true
     } else if fname == "vflip" {
@@ -1099,7 +1087,17 @@ fn parse_single_vf(raw_item &string, plan $&FfPlan) {
             plan.spec.flip_h = !plan.spec.flip_h
             plan.spec.rotate_deg = (plan.spec.rotate_deg + 90) % 360
         }
-    } else if fname == "rotate" {
+    } else {
+        << false
+    }
+    << true
+}
+fn parse_vf_g2(fname_in &string, body_in &string, low_body_in &string, item_in &string, plan $&FfPlan) bool {
+    fname := *fname_in + ""
+    body := *body_in + ""
+    low_body := *low_body_in + ""
+    item := *item_in + ""
+    if fname == "rotate" {
         $ang := "0"
         $pos_r := 0
         kvs := split_top_level(&body, 58)
@@ -1205,7 +1203,7 @@ fn parse_single_vf(raw_item &string, plan $&FfPlan) {
                             tpol.no_network = plan.no_network
                             _ := contract.check_input_path(&tpol, &tf) >>> (err) {
                                 plan.parse_error = err.msg()
-                                <<
+                                << true
                             }
                         }
                         raw_tf := read_textfile_quiet(tf + "")
@@ -1517,7 +1515,17 @@ fn parse_single_vf(raw_item &string, plan $&FfPlan) {
             }
             plan.has_dyn_expr = true
         }
-    } else if fname == "vignette" {
+    } else {
+        << false
+    }
+    << true
+}
+fn parse_vf_g3(fname_in &string, body_in &string, low_body_in &string, item_in &string, plan $&FfPlan) bool {
+    fname := *fname_in + ""
+    body := *body_in + ""
+    low_body := *low_body_in + ""
+    item := *item_in + ""
+    if fname == "vignette" {
         // FFmpeg vf_vignette defaults angle to PI/5 (0.6283185 rad); xum strength 1.0 = PI/4 rad.
         $ang_rad := 0.6283185307179586
         segs := split_top_level(&body, 58)
@@ -1833,7 +1841,17 @@ fn parse_single_vf(raw_item &string, plan $&FfPlan) {
             plan.fade_in_sec = d_val
             if has_st { plan.fade_in_start = st_val }
         }
-    } else if fname == "vectorscope" || fname == "waveform" {
+    } else {
+        << false
+    }
+    << true
+}
+fn parse_vf_g4(fname_in &string, body_in &string, low_body_in &string, item_in &string, plan $&FfPlan) bool {
+    fname := *fname_in + ""
+    body := *body_in + ""
+    low_body := *low_body_in + ""
+    item := *item_in + ""
+    if fname == "vectorscope" || fname == "waveform" {
         plan.is_scopes = true
     } else if fname == "vidstabtransform" || fname == "vidstabdetect" {
         plan.is_stabilize = true
@@ -2033,7 +2051,17 @@ fn parse_single_vf(raw_item &string, plan $&FfPlan) {
         } else {
             plan.spec.contrast = 1.08
         }
-    } else if fname == "swapuv" {
+    } else {
+        << false
+    }
+    << true
+}
+fn parse_vf_g5(fname_in &string, body_in &string, low_body_in &string, item_in &string, plan $&FfPlan) bool {
+    fname := *fname_in + ""
+    body := *body_in + ""
+    low_body := *low_body_in + ""
+    item := *item_in + ""
+    if fname == "swapuv" {
         plan.do_swapuv = true
         plan.has_dyn_expr = true
     } else if fname == "extractplanes" {
@@ -2142,7 +2170,17 @@ fn parse_single_vf(raw_item &string, plan $&FfPlan) {
         parse_mpdecimate_body(&body, plan)
     } else if fname == "idet" {
         plan.is_idet = true
-    } else if fname == "signalstats" {
+    } else {
+        << false
+    }
+    << true
+}
+fn parse_vf_g6(fname_in &string, body_in &string, low_body_in &string, item_in &string, plan $&FfPlan) bool {
+    fname := *fname_in + ""
+    body := *body_in + ""
+    low_body := *low_body_in + ""
+    item := *item_in + ""
+    if fname == "signalstats" {
         plan.is_signalstats = true
     } else if fname == "zscale" {
         parse_zscale_body(&body, plan)
@@ -2170,8 +2208,35 @@ fn parse_single_vf(raw_item &string, plan $&FfPlan) {
     } else if fname == "hstack" || fname == "vstack" || fname == "xfade" || fname == "xstack" || fname == "chromakey" || fname == "colorkey" || fname == "overlay" || fname == "psnr" || fname == "ssim" || fname == "blend" || fname == "alphamerge" || fname == "haldclut" {
         parse_single_complex(&item, plan)
     } else {
-        push_unique_str($&plan.warnings, "unsupported video filter '" + fname + "'")
+        << false
     }
+    << true
+}
+
+fn parse_single_vf(raw_item &string, plan $&FfPlan) {
+    item := strip_stream_labels(raw_item)
+    if item.len == 0 { << }
+    $fname := ""
+    $body := ""
+    split_filter_name_body(&item, $&fname, $&body)
+    low_body := strings.to_lower(&body)
+
+    $en_s := 0.0
+    $en_e := 0.0
+    if extract_enable_window(&body, $&en_s, $&en_e) {
+        if fname != "drawtext" {
+            plan.spec.fx_start = en_s
+            plan.spec.fx_end = en_e
+        }
+    }
+
+    if parse_vf_g1(&fname, &body, &low_body, &item, plan) { << }
+    if parse_vf_g2(&fname, &body, &low_body, &item, plan) { << }
+    if parse_vf_g3(&fname, &body, &low_body, &item, plan) { << }
+    if parse_vf_g4(&fname, &body, &low_body, &item, plan) { << }
+    if parse_vf_g5(&fname, &body, &low_body, &item, plan) { << }
+    if parse_vf_g6(&fname, &body, &low_body, &item, plan) { << }
+        push_unique_str($&plan.warnings, "unsupported video filter '" + fname + "'")
 }
 
 fn apply_trim_filter_body(body &string, plan $&FfPlan) {
@@ -2307,13 +2372,9 @@ fn parse_acrossfade_body(body &string, plan $&FfPlan) {
     }
 }
 
-fn parse_single_af(raw_item &string, plan $&FfPlan) {
-    item := strip_stream_labels(raw_item)
-    if item.len == 0 { << }
-    $fname := ""
-    $body := ""
-    split_filter_name_body(&item, $&fname, $&body)
-
+fn parse_af_g1(fname_in &string, body_in &string, plan $&FfPlan) bool {
+    fname := *fname_in + ""
+    body := *body_in + ""
     if fname == "loudnorm" {
         plan.has_loudnorm = true
         plan.spec.loudnorm_lufs = -24.0
@@ -2489,7 +2550,15 @@ fn parse_single_af(raw_item &string, plan $&FfPlan) {
             }
         }
         plan.alimiter_limit_db = lim_db
-    } else if fname == "agate" {
+    } else {
+        << false
+    }
+    << true
+}
+fn parse_af_g2(fname_in &string, body_in &string, plan $&FfPlan) bool {
+    fname := *fname_in + ""
+    body := *body_in + ""
+    if fname == "agate" {
         plan.has_agate = true
         kvs := split_top_level(&body, 58)
         for j in 0:kvs.len {
@@ -2699,7 +2768,15 @@ fn parse_single_af(raw_item &string, plan $&FfPlan) {
         if strings.contains(&body, "|") {
             plan.pan_spec = body + ""
         }
-    } else if fname == "dynaudnorm" {
+    } else {
+        << false
+    }
+    << true
+}
+fn parse_af_g3(fname_in &string, body_in &string, plan $&FfPlan) bool {
+    fname := *fname_in + ""
+    body := *body_in + ""
+    if fname == "dynaudnorm" {
         plan.spec.loudnorm_lufs = -14.0
     } else if fname == "lowpass" {
         plan.lowpass_hz = parse_freq_hz(&body, 3000.0)
@@ -2842,7 +2919,15 @@ fn parse_single_af(raw_item &string, plan $&FfPlan) {
         plan.is_mix = true
         plan.amix_is_amerge = true
         parse_amix_amerge_body(&fname, &body, plan)
-    } else if fname == "aeval" {
+    } else {
+        << false
+    }
+    << true
+}
+fn parse_af_g4(fname_in &string, body_in &string, plan $&FfPlan) bool {
+    fname := *fname_in + ""
+    body := *body_in + ""
+    if fname == "aeval" {
         sb := strip_quotes(&body)
         $ex := sb + ""
         kvs := split_top_level(&sb, 58)
@@ -2932,8 +3017,23 @@ fn parse_single_af(raw_item &string, plan $&FfPlan) {
     } else if fname == "anull" || fname == "asplit" {
         // harmless plumbing
     } else {
-        push_unique_str($&plan.warnings, "unsupported audio filter '" + fname + "'")
+        << false
     }
+    << true
+}
+
+fn parse_single_af(raw_item &string, plan $&FfPlan) {
+    item := strip_stream_labels(raw_item)
+    if item.len == 0 { << }
+    $fname := ""
+    $body := ""
+    split_filter_name_body(&item, $&fname, $&body)
+
+    if parse_af_g1(&fname, &body, plan) { << }
+    if parse_af_g2(&fname, &body, plan) { << }
+    if parse_af_g3(&fname, &body, plan) { << }
+    if parse_af_g4(&fname, &body, plan) { << }
+        push_unique_str($&plan.warnings, "unsupported audio filter '" + fname + "'")
 }
 
 fn parse_palette_filter(fname &string, body &string, plan $&FfPlan) {

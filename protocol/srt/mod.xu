@@ -381,6 +381,105 @@ fn derive_srt_iv_str(passphrase &string, seq int) string {
     << derive_srt_iv_salted(passphrase, &"xum-srt-v1", seq)
 }
 
+struct SrtKdfCache {
+    tags []string
+    keys []string
+    iv_pfxs []string
+}
+
+fn new_srt_kdf_cache() SrtKdfCache {
+    << SrtKdfCache{tags: []string{}, keys: []string{}, iv_pfxs: []string{}}
+}
+
+fn derive_srt_iv_prefix_salted(passphrase &string, salt &string) string {
+    $eff_salt := *salt + ""
+    if eff_salt.len == 0 { eff_salt = "xum-srt-v1" }
+    h := sha256.sum256_bytes("xum-srt-iv:" + eff_salt + ":" + *passphrase)
+    $pfx := make_string(10)
+    for i in 0:10 {
+        if i < h.len { pfx[i] = h[i] } else { pfx[i] = 0 }
+    }
+    << pfx
+}
+
+fn srt_iv_from_prefix(pfx &string, seq int) string {
+    $iv := make_string(16)
+    for i in 0:10 {
+        if i < pfx.len { iv[i] = pfx[i] } else { iv[i] = 0 }
+    }
+    s := seq & 0x7FFFFFFF
+    iv[10] = (s >> 24) & 255
+    iv[11] = (s >> 16) & 255
+    iv[12] = (s >> 8) & 255
+    iv[13] = s & 255
+    iv[14] = 0
+    iv[15] = 0
+    << iv
+}
+
+fn srt_kdf_lookup(cache $&SrtKdfCache, passphrase &string, salt &string, pbkeylen int) int {
+    $eff_salt := *salt + ""
+    if eff_salt.len == 0 { eff_salt = "xum-srt-v1" }
+    $klen := 16
+    if pbkeylen > 16 { klen = 32 }
+    tag := strconv.itoa(klen) + ":" + eff_salt + ":" + *passphrase
+    for i in 0:cache.tags.len {
+        if cache.tags[i] == tag { << i }
+    }
+    key := derive_srt_key_salted(passphrase, &eff_salt, pbkeylen)
+    if key.len < 16 { << -1 }
+    pfx := derive_srt_iv_prefix_salted(passphrase, &eff_salt)
+    if cache.tags.len >= 16 {
+        cache.tags[0] = tag
+        cache.keys[0] = key
+        cache.iv_pfxs[0] = pfx
+        << 0
+    }
+    idx := cache.tags.len
+    cache.tags.push(tag)
+    cache.keys.push(key)
+    cache.iv_pfxs.push(pfx)
+    << idx
+}
+
+fn srt_encrypt_bytes_cached(cache $&SrtKdfCache, passphrase &string, salt &string, pbkeylen int, seq int, plain &[]u8) []u8 {
+    if passphrase.len == 0 || plain.len == 0 {
+        << clone_u8_srt(plain)
+    }
+    idx := srt_kdf_lookup(cache, passphrase, salt, pbkeylen)
+    if idx < 0 { << []u8{} }
+    iv := srt_iv_from_prefix(&cache.iv_pfxs[idx], seq)
+    c := aes.new_cipher(&cache.keys[idx]) >>> (err) {
+        _ := err.msg()
+        << []u8{}
+    }
+    src := bytes_to_string(plain)
+    enc := cipher.encrypt_ctr(&c, &iv, &src) >>> (err) {
+        _ := err.msg()
+        << []u8{}
+    }
+    << string_to_bytes(&enc)
+}
+
+fn srt_decrypt_bytes_cached(cache $&SrtKdfCache, passphrase &string, salt &string, pbkeylen int, seq int, ct &[]u8) []u8 {
+    if passphrase.len == 0 || ct.len == 0 {
+        << clone_u8_srt(ct)
+    }
+    idx := srt_kdf_lookup(cache, passphrase, salt, pbkeylen)
+    if idx < 0 { << []u8{} }
+    iv := srt_iv_from_prefix(&cache.iv_pfxs[idx], seq)
+    c := aes.new_cipher(&cache.keys[idx]) >>> (err) {
+        _ := err.msg()
+        << []u8{}
+    }
+    src := bytes_to_string(ct)
+    dec := cipher.decrypt_ctr(&c, &iv, &src) >>> (err) {
+        _ := err.msg()
+        << []u8{}
+    }
+    << string_to_bytes(&dec)
+}
+
 pub fn srt_encrypt_bytes_salted(passphrase &string, salt &string, pbkeylen int, seq int, plain &[]u8) []u8 {
     if passphrase.len == 0 || plain.len == 0 {
         << clone_u8_srt(plain)
@@ -510,7 +609,7 @@ fn (r $&SrtReorderBuf) push_pkt(seq int, data &[]u8) [][]u8 {
             r.seqs.push(s)
             r.pkts.push(clone_u8_srt(data))
         }
-        if r.seqs.len >= 16 || d > 32 {
+        if r.seqs.len >= 256 || d > 512 {
             $min_s := r.seqs[0]
             for i in 1:r.seqs.len {
                 if srt_seq_diff(r.seqs[i], min_s) < 0 { min_s = r.seqs[i] }
@@ -901,12 +1000,13 @@ pub fn push_ts_srt(ts_path string, srt_url string, realtime bool) SrtPushReport 
     enc := (t.passphrase.len > 0)
     $rseqs := ring_init_seqs()
     $rpkts := ring_init_pkts()
+    $kdf_cache := new_srt_kdf_cache()
 
     while off < total {
         $take := total - off
         if take > chunk_sz { take = chunk_sz }
         plain := m.read_bytes(off, take)
-        pay := srt_encrypt_bytes_salted(&t.passphrase, &sess.km_salt, t.pbkeylen, seq, &plain)
+        pay := srt_encrypt_bytes_cached($&kdf_cache, &t.passphrase, &sess.km_salt, t.pbkeylen, seq, &plain)
         ts_us := (now_ns() - t0) / 1000
         pkt := build_data_pkt_enc(seq, msg_num, ts_us, sess.peer.sock_id, enc, &pay)
         ring_store($&rseqs, $&rpkts, seq, &pkt)
@@ -998,6 +1098,7 @@ pub fn pull_ts_srt(srt_url string, out_ts_path string, max_dur_sec f64, default_
     $last_seq := 0
     $expected_seq := 1
     $has_seq := false
+    $kdf_cache := new_srt_kdf_cache()
     max_ms := int(max_sec * 1000.0)
     $last_rx_ns := now_ns()
 
@@ -1043,7 +1144,7 @@ pub fn pull_ts_srt(srt_url string, out_ts_path string, max_dur_sec f64, default_
         $raw := []u8{}
         raw.reserve(slot.data.len - 16)
         for k in 16:slot.data.len { raw.push(slot.data[k]) }
-        pl := srt_decrypt_bytes_salted(&t.passphrase, &sess.km_salt, t.pbkeylen, last_seq, &raw)
+        pl := srt_decrypt_bytes_cached($&kdf_cache, &t.passphrase, &sess.km_salt, t.pbkeylen, last_seq, &raw)
         ps := bytes_to_string(&pl)
         _ := fout.write(ps) >>> (err) {
             close_file_q($&fout)
@@ -1126,6 +1227,7 @@ fn (c $&SrtPushClient) flush_ts_chunks(flush_tail bool) int {
     enc := (c.t.passphrase.len > 0)
     $sent_pkts := 0
     $off := 0
+    $kdf_cache := new_srt_kdf_cache()
     while off < c.ts_buf.len {
         rem := c.ts_buf.len - off
         if !flush_tail && rem < chunk_sz { <- }
@@ -1139,7 +1241,7 @@ fn (c $&SrtPushClient) flush_ts_chunks(flush_tail bool) int {
         $plain := []u8{}
         plain.reserve(take)
         for k in off:(off + take) { plain.push(c.ts_buf[k]) }
-        pay := srt_encrypt_bytes_salted(&c.t.passphrase, &c.sess.km_salt, c.t.pbkeylen, c.seq, &plain)
+        pay := srt_encrypt_bytes_cached($&kdf_cache, &c.t.passphrase, &c.sess.km_salt, c.t.pbkeylen, c.seq, &plain)
         ts_us := (now_ns() - c.t0) / 1000
         pkt := build_data_pkt_enc(c.seq, c.msg_num, ts_us, c.sess.peer.sock_id, enc, &pay)
         ring_store($&c.ring_seqs, $&c.ring_pkts, c.seq, &pkt)
@@ -1223,6 +1325,7 @@ pub struct SrtPullClient {
     has_seq bool
     reorder SrtReorderBuf
     demuxer mpegts.LiveTsDemuxer
+    kdf_cache SrtKdfCache
     pub closed bool
     flushed bool
     pub packets_rx int
@@ -1243,6 +1346,7 @@ pub fn open_srt_pull(srt_url string, default_timeout_ms int) SrtPullClient {
         has_seq: false,
         reorder: new_srt_reorder_buf(),
         demuxer: mpegts.new_live_ts_demuxer(),
+        kdf_cache: new_srt_kdf_cache(),
         closed: false,
         flushed: false,
         packets_rx: 0,
@@ -1333,7 +1437,7 @@ pub fn (c $&SrtPullClient) read_packet() live.LivePacket {
         $raw := []u8{}
         raw.reserve(slot.data.len - 16)
         for k in 16:slot.data.len { raw.push(slot.data[k]) }
-        pl := srt_decrypt_bytes_salted(&c.t.passphrase, &c.sess.km_salt, c.t.pbkeylen, seq, &raw)
+        pl := srt_decrypt_bytes_cached($&c.kdf_cache, &c.t.passphrase, &c.sess.km_salt, c.t.pbkeylen, seq, &raw)
         c.packets_rx += 1
         c.bytes_rx += pl.len
         rb := $&c.reorder
@@ -1553,6 +1657,82 @@ fn clone_udp_addr(a &net.UDPAddr) net.UDPAddr {
     << net.UDPAddr{ip: a.ip + "", port: a.port, zone: a.zone + ""}
 }
 
+fn srt_drain_demux(dm $&mpegts.LiveTsDemuxer, stream_key &string, opts &SrtServerOptions,
+                   hls_w $&live.LiveRollingHls, fmp4_rec $&live.LiveFmp4Recorder,
+                   do_rec bool, v_frames $&int) {
+    while true {
+        tp := dm.pop_packet()
+        if tp.codec == 0 { <- }
+        pkt := ts_to_live_packet(&tp)
+        if pkt.kind == live.PKT_VIDEO && !pkt.is_seq_header { *v_frames += 1 }
+        if opts.has_hub {
+            opts.hub.publish_packet(*stream_key + "", &pkt)
+        }
+        if opts.write_hls {
+            if opts.has_hub && pkt.kind == live.PKT_VIDEO && pkt.is_key {
+                hls_w.set_daterange_tags(&opts.hub.get_daterange_tags(*stream_key + ""))
+            }
+            hres := hls_w.feed_packet(&pkt)
+            if hres > 0 && opts.has_hub {
+                opts.hub.notify_llhls(*stream_key + "", hls_w.current_msn(), hls_w.current_part_idx())
+            }
+        }
+        if do_rec {
+            _ := fmp4_rec.feed_packet(&pkt)
+        }
+    }
+}
+
+fn srt_process_batch(batch &[]SrtUdpPacket, peer_addr &net.UDPAddr, peer_sock int, t0 int,
+                     km_salt &string, opts &SrtServerOptions, tx_ch chan SrtUdpReply,
+                     kdf_cache $&SrtKdfCache, reorder $&SrtReorderBuf, dm $&mpegts.LiveTsDemuxer,
+                     has_seq $&bool, expected_seq $&int, pkts_rx $&int, last_rx_ns $&int) bool {
+    for bi in 0:batch.len {
+        sp := &batch[bi]
+        *last_rx_ns = now_ns()
+        if sp.is_ctrl {
+            if sp.ctrl_type == CTRL_SHUTDOWN {
+                << true
+            }
+            ->
+        }
+        seq := sp.seq
+        if !(*has_seq) {
+            *has_seq = true
+            *expected_seq = srt_seq_inc(seq)
+        } else {
+            d_seq := srt_seq_diff(seq, *expected_seq)
+            if d_seq > 0 && d_seq <= 64 {
+                $lost := []int{}
+                $s := *expected_seq
+                while srt_seq_diff(seq, s) > 0 && lost.len < 16 {
+                    lost.push(s)
+                    s = srt_seq_inc(s)
+                }
+                if lost.len > 0 {
+                    nak := build_nak_packet(&lost, (now_ns() - t0) / 1000, peer_sock)
+                    tx_ch <- SrtUdpReply{addr: clone_udp_addr(peer_addr), payload: bytes_to_string(&nak)}
+                }
+            }
+            if d_seq >= 0 { *expected_seq = srt_seq_inc(seq) }
+        }
+        $pl := srt_decrypt_bytes_cached(kdf_cache, &opts.passphrase, km_salt, opts.pbkeylen, seq, &sp.data)
+        if pl.len == 0 && sp.data.len > 0 { -> }
+        *pkts_rx += 1
+        ordered := reorder.push_pkt(seq, &pl)
+        for oi in 0:ordered.len {
+            dm.feed_bytes(&ordered[oi])
+        }
+        if (*pkts_rx & 31) == 0 {
+            $ack_pl := []u8{}
+            push_be32($&ack_pl, srt_seq_inc(seq))
+            ack := build_ctrl_pkt(CTRL_ACK, *pkts_rx, (now_ns() - t0) / 1000, peer_sock, &ack_pl)
+            tx_ch <- SrtUdpReply{addr: clone_udp_addr(peer_addr), payload: bytes_to_string(&ack)}
+        }
+    }
+    << false
+}
+
 fn srt_peer_worker(stream_key string, addr_key string, km_salt string,
                    peer_addr net.UDPAddr, peer_sock int, t0 int,
                    opts SrtServerOptions, q chan SrtPeerInbox, notify chan int,
@@ -1571,7 +1751,7 @@ fn srt_peer_worker(stream_key string, addr_key string, km_salt string,
     if opts.write_hls {
         srt_mkdir_q(opts.out_dir + "/" + safe_key + "_hls")
     }
-    $do_rec := opts.record_path.len > 0 || (!opts.write_hls && !opts.has_hub)
+    do_rec := opts.record_path.len > 0 || (!opts.write_hls && !opts.has_hub)
     $rec_path := opts.out_dir + "/" + safe_key + ".mp4"
     if opts.record_path.len > 0 && opts.record_path != "auto" {
         rec_path = opts.record_path + ""
@@ -1587,6 +1767,7 @@ fn srt_peer_worker(stream_key string, addr_key string, km_salt string,
     $has_seq := false
     $last_rx_ns := now_ns()
     $closed := false
+    $kdf_cache := new_srt_kdf_cache()
 
     while !closed {
         if opts.has_hub && sess_id > 0 && opts.hub.is_kicked(stream_key + "", sess_id) {
@@ -1619,89 +1800,13 @@ fn srt_peer_worker(stream_key string, addr_key string, km_salt string,
             ->
         }
 
-        for bi in 0:batch.len {
-            sp := &batch[bi]
-            last_rx_ns = now_ns()
-            if sp.is_ctrl {
-                if sp.ctrl_type == CTRL_SHUTDOWN {
-                    closed = true
-                    <-
-                }
-                ->
-            }
-            seq := sp.seq
-            if !has_seq {
-                has_seq = true
-                expected_seq = srt_seq_inc(seq)
-            } else {
-                d_seq := srt_seq_diff(seq, expected_seq)
-                if d_seq > 0 && d_seq <= 64 {
-                    $lost := []int{}
-                    $s := expected_seq
-                    while srt_seq_diff(seq, s) > 0 && lost.len < 16 {
-                        lost.push(s)
-                        s = srt_seq_inc(s)
-                    }
-                    if lost.len > 0 {
-                        nak := build_nak_packet(&lost, (now_ns() - t0) / 1000, peer_sock)
-                        tx_ch <- SrtUdpReply{addr: clone_udp_addr(&peer_addr), payload: bytes_to_string(&nak)}
-                    }
-                }
-                if d_seq >= 0 { expected_seq = srt_seq_inc(seq) }
-            }
-            $pl := srt_decrypt_bytes_salted(&opts.passphrase, &km_salt, opts.pbkeylen, seq, &sp.data)
-            if pl.len == 0 && sp.data.len > 0 { -> }
-            pkts_rx += 1
-            ordered := reorder.push_pkt(seq, &pl)
-            for oi in 0:ordered.len {
-                dm.feed_bytes(&ordered[oi])
-            }
-            if (pkts_rx & 31) == 0 {
-                $ack_pl := []u8{}
-                push_be32($&ack_pl, srt_seq_inc(seq))
-                ack := build_ctrl_pkt(CTRL_ACK, pkts_rx, (now_ns() - t0) / 1000, peer_sock, &ack_pl)
-                tx_ch <- SrtUdpReply{addr: clone_udp_addr(&peer_addr), payload: bytes_to_string(&ack)}
-            }
-        }
-
-        while true {
-            tp := dm.pop_packet()
-            if tp.codec == 0 { <- }
-            pkt := ts_to_live_packet(&tp)
-            if pkt.kind == live.PKT_VIDEO && !pkt.is_seq_header { v_frames += 1 }
-            if opts.has_hub {
-                opts.hub.publish_packet(stream_key + "", &pkt)
-            }
-            if opts.write_hls {
-                if opts.has_hub && pkt.kind == live.PKT_VIDEO && pkt.is_key {
-                    hls_w.set_daterange_tags(&opts.hub.get_daterange_tags(stream_key + ""))
-                }
-                hres := hls_w.feed_packet(&pkt)
-                if hres > 0 && opts.has_hub {
-                    opts.hub.notify_llhls(stream_key + "", hls_w.current_msn(), hls_w.current_part_idx())
-                }
-            }
-            if do_rec {
-                _ := fmp4_rec.feed_packet(&pkt)
-            }
-        }
+        closed = srt_process_batch(&batch, &peer_addr, peer_sock, t0, &km_salt, &opts, tx_ch,
+                                   $&kdf_cache, $&reorder, $&dm, $&has_seq, $&expected_seq, $&pkts_rx, $&last_rx_ns)
+        srt_drain_demux($&dm, &stream_key, &opts, $&hls_w, $&fmp4_rec, do_rec, $&v_frames)
     }
 
     dm.flush()
-    while true {
-        tp := dm.pop_packet()
-        if tp.codec == 0 { <- }
-        pkt := ts_to_live_packet(&tp)
-        if pkt.kind == live.PKT_VIDEO && !pkt.is_seq_header { v_frames += 1 }
-        if opts.has_hub { opts.hub.publish_packet(stream_key + "", &pkt) }
-        if opts.write_hls {
-            hres := hls_w.feed_packet(&pkt)
-            if hres > 0 && opts.has_hub {
-                opts.hub.notify_llhls(stream_key + "", hls_w.current_msn(), hls_w.current_part_idx())
-            }
-        }
-        if do_rec { _ := fmp4_rec.feed_packet(&pkt) }
-    }
+    srt_drain_demux($&dm, &stream_key, &opts, $&hls_w, $&fmp4_rec, do_rec, $&v_frames)
 
     if opts.has_hub {
         if opts.write_hls {

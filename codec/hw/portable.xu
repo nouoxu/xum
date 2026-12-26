@@ -1606,8 +1606,10 @@ pub fn (e &PortableLiveEncoder) pop_packet() LiveEncPacket {
     }
     if n <= 0 { << empty }
     $out := []u8{}
-    out.reserve(n)
-    for i in 0:n { out.push(buf[i]) }
+    out.resize_zero(n)
+    unsafe {
+        ffi.memcpy(ffi.bytes_mut_ptr($&out), ffi.bytes_ptr(&buf), n)
+    }
     << LiveEncPacket{
         valid: true,
         pts: meta[0],

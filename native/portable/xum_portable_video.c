@@ -5,6 +5,18 @@
 #include "xum_platform.h"
 #include "xum_portable_abi.h"
 
+#if XUM_OS_WINDOWS
+  #ifndef COBJMACROS
+    #define COBJMACROS
+  #endif
+  #include <objbase.h>
+  #include <mfapi.h>
+  #include <mftransform.h>
+  #include <mfidl.h>
+  #include <mferror.h>
+  #include <icodecapi.h>
+#endif
+
 #include <errno.h>
 #include <limits.h>
 #include <math.h>
@@ -348,9 +360,70 @@ static int has_any_encoder(const char *const *names) {
     return 0;
 }
 
+#if XUM_OS_WINDOWS
+static const GUID kCLSID_CMSH264DecoderMFT = {
+    0x62ce7e72, 0x4c71, 0x4d20, { 0xb1, 0x5d, 0x45, 0x28, 0x31, 0xa8, 0x7d, 0x9d }
+};
+static const GUID kCLSID_CMSH264EncoderMFT = {
+    0x6ca50344, 0x051a, 0x4ded, { 0x97, 0x79, 0xa4, 0x33, 0x05, 0x16, 0x5e, 0x35 }
+};
+static const GUID kIID_ICodecAPI = {
+    0x901db4c7, 0x31ce, 0x41a2, { 0x85, 0xdc, 0x8f, 0xa0, 0xbf, 0x41, 0xb8, 0xda }
+};
+static const GUID kCODECAPI_AVEncCommonRateControlMode = {
+    0x1c0608e9, 0x370c, 0x4710, { 0x8a, 0x58, 0xcb, 0x61, 0x81, 0xc4, 0x24, 0x23 }
+};
+static const GUID kCODECAPI_AVEncCommonLowLatency = {
+    0x9d3ecd55, 0x89e8, 0x490a, { 0x97, 0x0a, 0x0c, 0x95, 0x48, 0xd5, 0xa5, 0x6e }
+};
+static const GUID kCODECAPI_AVEncCommonRealTime = {
+    0x143a0ff6, 0xa131, 0x43da, { 0xb8, 0x1e, 0x98, 0xfb, 0xb8, 0xec, 0x37, 0x8e }
+};
+static const GUID kCODECAPI_AVEncCommonMeanBitRate = {
+    0xf7222374, 0x2144, 0x4815, { 0xb5, 0x50, 0xa3, 0x7f, 0x8e, 0x12, 0xee, 0x52 }
+};
+static const GUID kCODECAPI_AVEncCommonMaxBitRate = {
+    0x9651eae4, 0x39b9, 0x4ebf, { 0x85, 0xef, 0xd7, 0xf4, 0x44, 0xec, 0x74, 0x65 }
+};
+static const GUID kCODECAPI_AVEncMPVGOPSize = {
+    0x95f31b26, 0x95a4, 0x41aa, { 0x93, 0x03, 0x24, 0x6a, 0x7f, 0xc6, 0xee, 0xf1 }
+};
+static const GUID kCODECAPI_AVEncMPVDefaultBPictureCount = {
+    0x8d390aac, 0xdc5c, 0x4200, { 0xb5, 0x7f, 0x81, 0x4d, 0x04, 0xba, 0xba, 0xb2 }
+};
+
+static xum_once_t g_mf_vid_once = XUM_ONCE_INIT;
+static int g_mf_vid_ready = 0;
+
+static void init_mf_vid_once(void) {
+    HRESULT hr = CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    if (hr == S_OK || hr == S_FALSE || hr == RPC_E_CHANGED_MODE) {
+        HRESULT mhr = MFStartup(MF_VERSION, MFSTARTUP_LITE);
+        if (SUCCEEDED(mhr)) {
+            g_mf_vid_ready = 1;
+        }
+    }
+}
+
+static inline uint64_t mf_pack_u32_pair(uint32_t hi, uint32_t lo) {
+    return ((uint64_t)hi << 32) | (uint64_t)lo;
+}
+
+static int has_annexb_prefix(const uint8_t *buf, size_t len);
+#endif
+
 XUM_EXPORT int64_t xum_port_video_codec_caps(void) {
+    int64_t caps = 0;
+#if XUM_OS_WINDOWS
+    xum_call_once(&g_mf_vid_once, init_mf_vid_once);
+    if (g_mf_vid_ready) {
+        caps |= (1LL << 0); /* H.264 decoder (Media Foundation) */
+        caps |= (1LL << 3); /* H.264 encoder (Media Foundation) */
+        caps |= (1LL << 6); /* H.264 native/hardware encoder */
+    }
+#endif
     xum_call_once(&g_av_once, load_av_video_once);
-    if (!g_av.loaded) return 0;
+    if (!g_av.loaded) return caps;
 
     static const char *const kH264HwEncs[] = {
         "h264_videotoolbox", "h264_nvenc", "h264_vaapi", "h264_qsv", "h264_amf", "h264_mf", "h264_v4l2m2m", NULL
@@ -359,7 +432,6 @@ XUM_EXPORT int64_t xum_port_video_codec_caps(void) {
         "hevc_videotoolbox", "hevc_nvenc", "hevc_vaapi", "hevc_qsv", "hevc_amf", "hevc_mf", "hevc_v4l2m2m", NULL
     };
 
-    int64_t caps = 0;
     if (g_av.find_decoder_by_name("h264") != NULL) caps |= (1LL << 0);
     if (g_av.find_decoder_by_name("hevc") != NULL) caps |= (1LL << 1);
     if (g_av.find_decoder_by_name("libdav1d") != NULL ||
@@ -560,6 +632,23 @@ typedef struct {
     void *ctx;
     void *pkt;
     void *frame;
+#if XUM_OS_WINDOWS
+    IMFTransform *mf_mft;
+    int32_t mf_coded_w;
+    int32_t mf_coded_h;
+    int32_t mf_vis_w;
+    int32_t mf_vis_h;
+    int32_t mf_stride;
+    int mf_is_nv12;
+    int mf_provides_samples;
+    int mf_sent_header;
+    uint32_t mf_out_min_bytes;
+    int mf_nal_len_size;
+    uint8_t *mf_sps_pps_annexb;
+    size_t mf_sps_pps_len;
+    uint8_t *mf_in_buf;
+    size_t mf_in_cap;
+#endif
     int32_t out_w;
     int32_t out_h;
 
@@ -847,11 +936,11 @@ static int pv_downconvert_10bit_to_yuv420p8(int32_t fmt, int y_only,
     return 1;
 }
 
-static void pvdec_push_frame(XumPvDecoder *d, void *frame) {
-    int32_t fw = rd_i32(frame, OFF_FRAME_WIDTH);
-    int32_t fh = rd_i32(frame, OFF_FRAME_HEIGHT);
-    int32_t fmt = rd_i32(frame, OFF_FRAME_FORMAT);
-    int64_t fpts = rd_i64(frame, OFF_FRAME_PTS);
+static void pvdec_push_planes(XumPvDecoder *d, int32_t fmt,
+                              const uint8_t *p0, int32_t ls0,
+                              const uint8_t *p1, int32_t ls1,
+                              const uint8_t *p2, int32_t ls2,
+                              int32_t fw, int32_t fh, int64_t fpts) {
     if (fw <= 0 || fh <= 0) return;
     if (d->has_min_pts && fpts != INT64_MIN && fpts < d->min_pts) return;
     if (d->fps_filter) {
@@ -864,13 +953,6 @@ static void pvdec_push_frame(XumPvDecoder *d, void *frame) {
 
     int32_t tw = (d->out_w > 0) ? d->out_w : fw;
     int32_t th = (d->out_h > 0) ? d->out_h : fh;
-
-    const uint8_t *p0 = (const uint8_t *)rd_ptr(frame, OFF_FRAME_DATA + 0);
-    const uint8_t *p1 = (const uint8_t *)rd_ptr(frame, OFF_FRAME_DATA + 8);
-    const uint8_t *p2 = (const uint8_t *)rd_ptr(frame, OFF_FRAME_DATA + 16);
-    int32_t ls0 = rd_i32(frame, OFF_FRAME_LINESIZE + 0);
-    int32_t ls1 = rd_i32(frame, OFF_FRAME_LINESIZE + 4);
-    int32_t ls2 = rd_i32(frame, OFF_FRAME_LINESIZE + 8);
 
     if (pv_is_10bit_fmt(fmt)) {
         if (!pv_downconvert_10bit_to_yuv420p8(fmt, d->y_only, p0, ls0, p1, ls1, p2, ls2, fw, fh,
@@ -1037,6 +1119,237 @@ static void pvdec_push_frame(XumPvDecoder *d, void *frame) {
     d->q_tail++;
 }
 
+static void pvdec_push_frame(XumPvDecoder *d, void *frame) {
+    int32_t fw = rd_i32(frame, OFF_FRAME_WIDTH);
+    int32_t fh = rd_i32(frame, OFF_FRAME_HEIGHT);
+    int32_t fmt = rd_i32(frame, OFF_FRAME_FORMAT);
+    int64_t fpts = rd_i64(frame, OFF_FRAME_PTS);
+    const uint8_t *p0 = (const uint8_t *)rd_ptr(frame, OFF_FRAME_DATA + 0);
+    const uint8_t *p1 = (const uint8_t *)rd_ptr(frame, OFF_FRAME_DATA + 8);
+    const uint8_t *p2 = (const uint8_t *)rd_ptr(frame, OFF_FRAME_DATA + 16);
+    int32_t ls0 = rd_i32(frame, OFF_FRAME_LINESIZE + 0);
+    int32_t ls1 = rd_i32(frame, OFF_FRAME_LINESIZE + 4);
+    int32_t ls2 = rd_i32(frame, OFF_FRAME_LINESIZE + 8);
+    pvdec_push_planes(d, fmt, p0, ls0, p1, ls1, p2, ls2, fw, fh, fpts);
+}
+
+#if XUM_OS_WINDOWS
+static void mf_vdec_append_buf(uint8_t **buf, size_t *cap, size_t *len, const uint8_t *src, size_t n) {
+    if (n == 0) return;
+    if (*len + n > *cap) {
+        size_t ncap = (*cap == 0) ? 4096u : *cap;
+        while (ncap < *len + n) ncap *= 2u;
+        uint8_t *nb = (uint8_t *)realloc(*buf, ncap);
+        if (!nb) return;
+        *buf = nb;
+        *cap = ncap;
+    }
+    memcpy(*buf + *len, src, n);
+    *len += n;
+}
+
+static void mf_vdec_parse_extradata(XumPvDecoder *d, const uint8_t *ed, int64_t ed_len) {
+    d->mf_nal_len_size = 4;
+    if (!ed || ed_len <= 0) return;
+    if (has_annexb_prefix(ed, (size_t)ed_len)) {
+        size_t cap = 0, len = 0;
+        mf_vdec_append_buf(&d->mf_sps_pps_annexb, &cap, &len, ed, (size_t)ed_len);
+        d->mf_sps_pps_len = len;
+        d->mf_nal_len_size = 0;
+        return;
+    }
+    if (ed_len >= 7 && ed[0] == 1) {
+        static const uint8_t kSC[4] = { 0, 0, 0, 1 };
+        d->mf_nal_len_size = (int)(ed[4] & 3) + 1;
+        size_t pos = 6;
+        size_t cap = 0, len = 0;
+        int n_sps = ed[5] & 0x1F;
+        for (int i = 0; i < n_sps && pos + 2 <= (size_t)ed_len; i++) {
+            uint16_t sl = (uint16_t)(((uint16_t)ed[pos] << 8) | ed[pos + 1]);
+            pos += 2;
+            if (pos + sl > (size_t)ed_len) break;
+            mf_vdec_append_buf(&d->mf_sps_pps_annexb, &cap, &len, kSC, 4);
+            mf_vdec_append_buf(&d->mf_sps_pps_annexb, &cap, &len, ed + pos, sl);
+            pos += sl;
+        }
+        if (pos < (size_t)ed_len) {
+            int n_pps = ed[pos++];
+            for (int i = 0; i < n_pps && pos + 2 <= (size_t)ed_len; i++) {
+                uint16_t pl = (uint16_t)(((uint16_t)ed[pos] << 8) | ed[pos + 1]);
+                pos += 2;
+                if (pos + pl > (size_t)ed_len) break;
+                mf_vdec_append_buf(&d->mf_sps_pps_annexb, &cap, &len, kSC, 4);
+                mf_vdec_append_buf(&d->mf_sps_pps_annexb, &cap, &len, ed + pos, pl);
+                pos += pl;
+            }
+        }
+        d->mf_sps_pps_len = len;
+    }
+}
+
+static int mf_vdec_configure_output(XumPvDecoder *d) {
+    if (!d || !d->mf_mft) return -1;
+    IMFMediaType *chosen_mt = NULL;
+    IMFMediaType *i420_mt = NULL;
+    int chosen_nv12 = 1;
+    for (DWORD idx = 0; ; idx++) {
+        IMFMediaType *mt = NULL;
+        HRESULT hr = IMFTransform_GetOutputAvailableType(d->mf_mft, 0, idx, &mt);
+        if (hr == MF_E_NO_MORE_TYPES || FAILED(hr) || !mt) break;
+        GUID sub;
+        memset(&sub, 0, sizeof(sub));
+        if (SUCCEEDED(IMFMediaType_GetGUID(mt, &MF_MT_SUBTYPE, &sub))) {
+            if (IsEqualGUID(&sub, &MFVideoFormat_NV12)) {
+                chosen_mt = mt;
+                chosen_nv12 = 1;
+                break;
+            }
+            if (!i420_mt && IsEqualGUID(&sub, &MFVideoFormat_I420)) {
+                i420_mt = mt;
+                continue;
+            }
+        }
+        IMFMediaType_Release(mt);
+    }
+    if (!chosen_mt && i420_mt) {
+        chosen_mt = i420_mt;
+        i420_mt = NULL;
+        chosen_nv12 = 0;
+    }
+    if (i420_mt) IMFMediaType_Release(i420_mt);
+    if (!chosen_mt) return -1;
+
+    HRESULT hr = IMFTransform_SetOutputType(d->mf_mft, 0, chosen_mt, 0);
+    if (FAILED(hr)) {
+        IMFMediaType_Release(chosen_mt);
+        return -1;
+    }
+
+    UINT64 fsz = 0;
+    if (SUCCEEDED(IMFMediaType_GetUINT64(chosen_mt, &MF_MT_FRAME_SIZE, &fsz))) {
+        d->mf_coded_w = (int32_t)(fsz >> 32);
+        d->mf_coded_h = (int32_t)(fsz & 0xFFFFFFFFu);
+    }
+    if (d->mf_coded_w <= 0) d->mf_coded_w = (d->out_w > 0) ? d->out_w : 1280;
+    if (d->mf_coded_h <= 0) d->mf_coded_h = (d->out_h > 0) ? d->out_h : 720;
+
+    d->mf_vis_w = d->mf_coded_w;
+    d->mf_vis_h = d->mf_coded_h;
+    MFVideoArea area;
+    memset(&area, 0, sizeof(area));
+    UINT32 abytes = 0;
+    if (SUCCEEDED(IMFMediaType_GetBlob(chosen_mt, &MF_MT_MINIMUM_DISPLAY_APERTURE,
+                                       (UINT8 *)&area, (UINT32)sizeof(area), &abytes)) &&
+        abytes >= (UINT32)sizeof(area)) {
+        if (area.Area.cx > 0 && area.Area.cx <= d->mf_coded_w &&
+            area.Area.cy > 0 && area.Area.cy <= d->mf_coded_h) {
+            d->mf_vis_w = (int32_t)area.Area.cx;
+            d->mf_vis_h = (int32_t)area.Area.cy;
+        }
+    }
+
+    UINT32 ustride = 0;
+    if (SUCCEEDED(IMFMediaType_GetUINT32(chosen_mt, &MF_MT_DEFAULT_STRIDE, &ustride)) && ustride != 0) {
+        int32_t s = (int32_t)ustride;
+        d->mf_stride = (s < 0) ? -s : s;
+    } else {
+        d->mf_stride = d->mf_coded_w;
+    }
+    if (d->mf_stride < d->mf_coded_w) d->mf_stride = d->mf_coded_w;
+    d->mf_is_nv12 = chosen_nv12;
+    IMFMediaType_Release(chosen_mt);
+
+    MFT_OUTPUT_STREAM_INFO info;
+    memset(&info, 0, sizeof(info));
+    if (SUCCEEDED(IMFTransform_GetOutputStreamInfo(d->mf_mft, 0, &info))) {
+        d->mf_provides_samples = (info.dwFlags & MFT_OUTPUT_STREAM_PROVIDES_SAMPLES) ? 1 : 0;
+        d->mf_out_min_bytes = (uint32_t)info.cbSize;
+    } else {
+        d->mf_provides_samples = 0;
+        d->mf_out_min_bytes = 0u;
+    }
+    return 0;
+}
+
+static void mf_vdec_drain(XumPvDecoder *d) {
+    if (!d || !d->mf_mft) return;
+    for (;;) {
+        MFT_OUTPUT_DATA_BUFFER odb;
+        memset(&odb, 0, sizeof(odb));
+        IMFSample *tmp_samp = NULL;
+        if (!d->mf_provides_samples) {
+            IMFMediaBuffer *mb = NULL;
+            uint32_t est = (uint32_t)((size_t)d->mf_stride * (size_t)d->mf_coded_h * 3u / 2u + 4096u);
+            DWORD buf_sz = (d->mf_out_min_bytes > est) ? d->mf_out_min_bytes : est;
+            if (FAILED(MFCreateSample(&tmp_samp)) || !tmp_samp) break;
+            if (FAILED(MFCreateMemoryBuffer(buf_sz, &mb)) || !mb) {
+                IMFSample_Release(tmp_samp);
+                break;
+            }
+            IMFSample_AddBuffer(tmp_samp, mb);
+            IMFMediaBuffer_Release(mb);
+            odb.pSample = tmp_samp;
+        }
+        DWORD status = 0;
+        HRESULT hr = IMFTransform_ProcessOutput(d->mf_mft, 0, 1, &odb, &status);
+        if (hr == MF_E_TRANSFORM_STREAM_CHANGE) {
+            if (tmp_samp) IMFSample_Release(tmp_samp);
+            if (odb.pEvents) IMFCollection_Release(odb.pEvents);
+            if (mf_vdec_configure_output(d) != 0) break;
+            continue;
+        }
+        if (hr == MF_E_TRANSFORM_NEED_MORE_INPUT || FAILED(hr)) {
+            if (tmp_samp) IMFSample_Release(tmp_samp);
+            if (odb.pEvents) IMFCollection_Release(odb.pEvents);
+            break;
+        }
+        if (odb.pEvents) IMFCollection_Release(odb.pEvents);
+        IMFSample *out_samp = odb.pSample;
+        if (!out_samp) {
+            if (tmp_samp) IMFSample_Release(tmp_samp);
+            break;
+        }
+        LONGLONG fpts = 0;
+        if (FAILED(IMFSample_GetSampleTime(out_samp, &fpts))) fpts = 0;
+
+        IMFMediaBuffer *cbuf = NULL;
+        if (SUCCEEDED(IMFSample_ConvertToContiguousBuffer(out_samp, &cbuf)) && cbuf) {
+            BYTE *ptr = NULL;
+            DWORD max_len = 0, cur_len = 0;
+            if (SUCCEEDED(IMFMediaBuffer_Lock(cbuf, &ptr, &max_len, &cur_len)) && ptr && cur_len > 0) {
+                int32_t ls0 = d->mf_stride;
+                int32_t ch_h = d->mf_coded_h;
+                int32_t vw = d->mf_vis_w;
+                int32_t vh = d->mf_vis_h;
+                if (ls0 > 0 && ch_h > 0 && vw > 0 && vh > 0) {
+                    if (d->mf_is_nv12) {
+                        size_t y_plane = (size_t)ls0 * (size_t)ch_h;
+                        size_t uv_need = (size_t)ls0 * (size_t)((vh + 1) / 2);
+                        if (cur_len >= y_plane + uv_need) {
+                            pvdec_push_planes(d, XUM_AV_PIX_FMT_NV12,
+                                              ptr, ls0, ptr + y_plane, ls0, NULL, 0,
+                                              vw, vh, (int64_t)fpts);
+                        }
+                    } else {
+                        int32_t ls1 = ls0 / 2;
+                        size_t y_plane = (size_t)ls0 * (size_t)ch_h;
+                        size_t c_plane = (size_t)ls1 * (size_t)(ch_h / 2);
+                        if (ls1 > 0 && cur_len >= y_plane + 2u * c_plane) {
+                            pvdec_push_planes(d, XUM_AV_PIX_FMT_YUV420P,
+                                              ptr, ls0, ptr + y_plane, ls1, ptr + y_plane + c_plane, ls1,
+                                              vw, vh, (int64_t)fpts);
+                        }
+                    }
+                }
+                IMFMediaBuffer_Unlock(cbuf);
+            }
+            IMFMediaBuffer_Release(cbuf);
+        }
+        IMFSample_Release(out_samp);
+    }
+}
+#endif
+
 static void pvdec_drain(XumPvDecoder *d) {
     while (1) {
         int r = g_av.receive_frame(d->ctx, d->frame);
@@ -1105,6 +1418,49 @@ static int pv_apply_dec_extradata(void *ctx, const void *codec, const uint8_t *e
 static void *pvdec_create_internal(int64_t codec_id, int64_t src_w, int64_t src_h,
                                    const uint8_t *extradata, int64_t extra_len,
                                    int64_t out_w, int64_t out_h, int y_only) {
+#if XUM_OS_WINDOWS
+    if (codec_id == XUM_VCODEC_H264) {
+        xum_call_once(&g_mf_vid_once, init_mf_vid_once);
+        if (g_mf_vid_ready) {
+            IMFTransform *mft = NULL;
+            HRESULT hr = CoCreateInstance(&kCLSID_CMSH264DecoderMFT, NULL, CLSCTX_INPROC_SERVER,
+                                          &IID_IMFTransform, (void **)&mft);
+            if (SUCCEEDED(hr) && mft) {
+                IMFMediaType *in_mt = NULL;
+                if (SUCCEEDED(MFCreateMediaType(&in_mt)) && in_mt) {
+                    IMFMediaType_SetGUID(in_mt, &MF_MT_MAJOR_TYPE, &MFMediaType_Video);
+                    IMFMediaType_SetGUID(in_mt, &MF_MT_SUBTYPE, &MFVideoFormat_H264);
+                    IMFMediaType_SetUINT32(in_mt, &MF_MT_INTERLACE_MODE, 5 /* MixedInterlaceOrProgressive */);
+                    if (src_w > 0 && src_h > 0) {
+                        IMFMediaType_SetUINT64(in_mt, &MF_MT_FRAME_SIZE,
+                                               mf_pack_u32_pair((uint32_t)src_w, (uint32_t)src_h));
+                    }
+                    if (SUCCEEDED(IMFTransform_SetInputType(mft, 0, in_mt, 0))) {
+                        XumPvDecoder *d = (XumPvDecoder *)calloc(1, sizeof(XumPvDecoder));
+                        if (d) {
+                            d->mf_mft = mft;
+                            d->out_w = (out_w > 0) ? (int32_t)out_w : (int32_t)src_w;
+                            d->out_h = (out_h > 0) ? (int32_t)out_h : (int32_t)src_h;
+                            d->y_only = y_only;
+                            if (mf_vdec_configure_output(d) == 0) {
+                                mf_vdec_parse_extradata(d, extradata, extra_len);
+                                IMFTransform_ProcessMessage(mft, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
+                                IMFTransform_ProcessMessage(mft, MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
+                                IMFMediaType_Release(in_mt);
+                                return (void *)d;
+                            }
+                            free(d->mf_sps_pps_annexb);
+                            free(d->mf_in_buf);
+                            free(d);
+                        }
+                    }
+                    IMFMediaType_Release(in_mt);
+                }
+                IMFTransform_Release(mft);
+            }
+        }
+    }
+#endif
     xum_call_once(&g_av_once, load_av_video_once);
     if (!g_av.loaded) return NULL;
 
@@ -1171,6 +1527,80 @@ XUM_EXPORT int64_t xum_pvdec_feed(void *handle, const uint8_t *data, int64_t siz
     XumPvDecoder *d = (XumPvDecoder *)handle;
     if (!d || !data || size <= 0 || size > (int64_t)INT32_MAX) return -1;
 
+#if XUM_OS_WINDOWS
+    if (d->mf_mft) {
+        static const uint8_t kSC[4] = { 0, 0, 0, 1 };
+        int is_ab = has_annexb_prefix(data, (size_t)size);
+        int has_idr = 0;
+        if (!is_ab && d->mf_nal_len_size > 0 && d->mf_nal_len_size <= 4) {
+            size_t scan = 0;
+            while (scan + (size_t)d->mf_nal_len_size <= (size_t)size) {
+                uint32_t nl = 0;
+                for (int k = 0; k < d->mf_nal_len_size; k++) nl = (nl << 8) | data[scan + (size_t)k];
+                scan += (size_t)d->mf_nal_len_size;
+                if (nl == 0 || nl > (size_t)size - scan) break;
+                if ((data[scan] & 0x1F) == 5) { has_idr = 1; break; }
+                scan += nl;
+            }
+        } else if (is_ab) {
+            for (size_t i = 0; i + 4 < (size_t)size; i++) {
+                if (data[i] == 0 && data[i + 1] == 0 &&
+                    ((data[i + 2] == 1 && (data[i + 3] & 0x1F) == 5) ||
+                     (data[i + 2] == 0 && data[i + 3] == 1 && (data[i + 4] & 0x1F) == 5))) {
+                    has_idr = 1;
+                    break;
+                }
+            }
+        }
+        size_t out_len = 0;
+        if ((!d->mf_sent_header || has_idr) && d->mf_sps_pps_len > 0) {
+            mf_vdec_append_buf(&d->mf_in_buf, &d->mf_in_cap, &out_len,
+                               d->mf_sps_pps_annexb, d->mf_sps_pps_len);
+            d->mf_sent_header = 1;
+        }
+        if (!is_ab && d->mf_nal_len_size > 0 && d->mf_nal_len_size <= 4) {
+            size_t pos = 0;
+            while (pos + (size_t)d->mf_nal_len_size <= (size_t)size) {
+                uint32_t nl = 0;
+                for (int k = 0; k < d->mf_nal_len_size; k++) nl = (nl << 8) | data[pos + (size_t)k];
+                pos += (size_t)d->mf_nal_len_size;
+                if (nl == 0 || nl > (size_t)size - pos) break;
+                mf_vdec_append_buf(&d->mf_in_buf, &d->mf_in_cap, &out_len, kSC, 4);
+                mf_vdec_append_buf(&d->mf_in_buf, &d->mf_in_cap, &out_len, data + pos, nl);
+                pos += nl;
+            }
+        } else {
+            mf_vdec_append_buf(&d->mf_in_buf, &d->mf_in_cap, &out_len, data, (size_t)size);
+        }
+        if (out_len == 0 || !d->mf_in_buf) return 0;
+
+        IMFSample *samp = NULL;
+        IMFMediaBuffer *mb = NULL;
+        if (FAILED(MFCreateSample(&samp)) || !samp) return -2;
+        if (FAILED(MFCreateMemoryBuffer((DWORD)out_len, &mb)) || !mb) {
+            IMFSample_Release(samp);
+            return -2;
+        }
+        BYTE *ptr = NULL;
+        if (SUCCEEDED(IMFMediaBuffer_Lock(mb, &ptr, NULL, NULL)) && ptr) {
+            memcpy(ptr, d->mf_in_buf, out_len);
+            IMFMediaBuffer_Unlock(mb);
+            IMFMediaBuffer_SetCurrentLength(mb, (DWORD)out_len);
+            IMFSample_AddBuffer(samp, mb);
+            IMFSample_SetSampleTime(samp, (LONGLONG)pts);
+            HRESULT hr = IMFTransform_ProcessInput(d->mf_mft, 0, samp, 0);
+            if (hr == MF_E_NOTACCEPTING) {
+                mf_vdec_drain(d);
+                (void)IMFTransform_ProcessInput(d->mf_mft, 0, samp, 0);
+            }
+        }
+        IMFMediaBuffer_Release(mb);
+        IMFSample_Release(samp);
+        mf_vdec_drain(d);
+        return 0;
+    }
+#endif
+
     if (g_av.new_packet(d->pkt, (int)size) < 0) return -2;
     uint8_t *pdata = (uint8_t *)rd_ptr(d->pkt, OFF_PKT_DATA);
     if (!pdata) {
@@ -1197,6 +1627,16 @@ XUM_EXPORT int64_t xum_pvdec_feed(void *handle, const uint8_t *data, int64_t siz
 XUM_EXPORT int64_t xum_pvdec_flush(void *handle) {
     XumPvDecoder *d = (XumPvDecoder *)handle;
     if (!d) return -1;
+#if XUM_OS_WINDOWS
+    if (d->mf_mft) {
+        if (!d->flushed) {
+            (void)IMFTransform_ProcessMessage(d->mf_mft, MFT_MESSAGE_COMMAND_DRAIN, 0);
+            d->flushed = 1;
+        }
+        mf_vdec_drain(d);
+        return 0;
+    }
+#endif
     if (!d->flushed) {
         (void)g_av.send_packet(d->ctx, NULL);
         d->flushed = 1;
@@ -1290,6 +1730,11 @@ XUM_EXPORT int64_t xum_pvdec_set_color_matrix(void *handle, int64_t matrix) {
 XUM_EXPORT void xum_pvdec_destroy(void *handle) {
     XumPvDecoder *d = (XumPvDecoder *)handle;
     if (!d) return;
+#if XUM_OS_WINDOWS
+    if (d->mf_mft) IMFTransform_Release(d->mf_mft);
+    free(d->mf_sps_pps_annexb);
+    free(d->mf_in_buf);
+#endif
     if (d->pkt) g_av.packet_free(&d->pkt);
     if (d->frame) g_av.av_frame_free(&d->frame);
     if (d->ctx) av_free_context_locked(&d->ctx);
@@ -1519,10 +1964,10 @@ static uint8_t *build_av1c_from_obus(const uint8_t *hdr, size_t hdr_len, int32_t
                 shift += 7;
                 if (shift > 56) break;
             }
-            obu_sz = (size_t)v;
+            obu_sz = (v > (uint64_t)(hdr_len - off)) ? (hdr_len - off) : (size_t)v;
         }
         size_t total = (off - pos) + obu_sz;
-        if (pos + total > hdr_len) total = hdr_len - pos;
+        if (total > hdr_len - pos) total = hdr_len - pos;
         if (obu_type == 1) {
             seq_obu = hdr + pos;
             seq_obu_len = total;
@@ -1586,6 +2031,7 @@ static uint8_t *build_av1c_from_obus(const uint8_t *hdr, size_t hdr_len, int32_t
         }
     }
 
+    if (seq_obu_len > (size_t)(INT32_MAX - 16)) return NULL;
     int32_t total_sz = 4 + (int32_t)seq_obu_len;
     uint8_t *av1c = (uint8_t *)malloc((size_t)total_sz);
     if (!av1c) return NULL;
@@ -1632,6 +2078,16 @@ typedef struct {
     void *ctx;
     void *frame;
     void *pkt;
+#if XUM_OS_WINDOWS
+    IMFTransform *mf_mft;
+    ICodecAPI *mf_codec_api;
+    int mf_in_nv12;
+    int mf_provides_samples;
+    uint32_t mf_out_min_bytes;
+    int64_t mf_frame_dur_100ns;
+    uint8_t *mf_yuv_buf;
+    size_t mf_yuv_cap;
+#endif
     FILE *vdat_fp;
 
     uint8_t *extradata;
@@ -2181,9 +2637,349 @@ static void pvenc_drain(XumPvEncoder *e) {
     }
 }
 
+#if XUM_OS_WINDOWS
+static void mf_venc_set_u32(ICodecAPI *api, const GUID *key, uint32_t val) {
+    if (!api) return;
+    VARIANT v;
+    memset(&v, 0, sizeof(v));
+    v.vt = VT_UI4;
+    v.ulVal = (ULONG)val;
+    (void)ICodecAPI_SetValue(api, key, &v);
+}
+
+static void mf_venc_set_bool(ICodecAPI *api, const GUID *key, int val) {
+    if (!api) return;
+    VARIANT v;
+    memset(&v, 0, sizeof(v));
+    v.vt = VT_BOOL;
+    v.boolVal = val ? VARIANT_TRUE : VARIANT_FALSE;
+    (void)ICodecAPI_SetValue(api, key, &v);
+}
+
+static int mf_annexb_has_idr(const uint8_t *buf, size_t len) {
+    size_t sc_len = 0;
+    size_t pos = find_annexb_start(buf, len, 0, &sc_len);
+    while (pos < len) {
+        size_t nalu_start = pos + sc_len;
+        size_t next_sc_len = 0;
+        size_t next_pos = find_annexb_start(buf, len, nalu_start, &next_sc_len);
+        if (next_pos > nalu_start && (buf[nalu_start] & 0x1F) == 5) return 1;
+        pos = next_pos;
+        sc_len = next_sc_len;
+    }
+    return 0;
+}
+
+static void mf_venc_drain(XumPvEncoder *e) {
+    if (!e || !e->mf_mft) return;
+    for (;;) {
+        MFT_OUTPUT_DATA_BUFFER odb;
+        memset(&odb, 0, sizeof(odb));
+        IMFSample *tmp_samp = NULL;
+        if (!e->mf_provides_samples) {
+            IMFMediaBuffer *mb = NULL;
+            DWORD buf_sz = (e->mf_out_min_bytes > 262144u) ? e->mf_out_min_bytes : 262144u;
+            if (FAILED(MFCreateSample(&tmp_samp)) || !tmp_samp) break;
+            if (FAILED(MFCreateMemoryBuffer(buf_sz, &mb)) || !mb) {
+                IMFSample_Release(tmp_samp);
+                break;
+            }
+            IMFSample_AddBuffer(tmp_samp, mb);
+            IMFMediaBuffer_Release(mb);
+            odb.pSample = tmp_samp;
+        }
+        DWORD status = 0;
+        HRESULT hr = IMFTransform_ProcessOutput(e->mf_mft, 0, 1, &odb, &status);
+        if (hr == MF_E_TRANSFORM_STREAM_CHANGE) {
+            if (tmp_samp) IMFSample_Release(tmp_samp);
+            if (odb.pEvents) IMFCollection_Release(odb.pEvents);
+            MFT_OUTPUT_STREAM_INFO info;
+            memset(&info, 0, sizeof(info));
+            if (SUCCEEDED(IMFTransform_GetOutputStreamInfo(e->mf_mft, 0, &info))) {
+                e->mf_provides_samples = (info.dwFlags & MFT_OUTPUT_STREAM_PROVIDES_SAMPLES) ? 1 : 0;
+                e->mf_out_min_bytes = (uint32_t)info.cbSize;
+            }
+            continue;
+        }
+        if (hr == MF_E_TRANSFORM_NEED_MORE_INPUT || FAILED(hr)) {
+            if (tmp_samp) IMFSample_Release(tmp_samp);
+            if (odb.pEvents) IMFCollection_Release(odb.pEvents);
+            break;
+        }
+        if (odb.pEvents) IMFCollection_Release(odb.pEvents);
+        IMFSample *out_samp = odb.pSample;
+        if (!out_samp) {
+            if (tmp_samp) IMFSample_Release(tmp_samp);
+            break;
+        }
+        UINT32 cp = 0;
+        int is_key = (SUCCEEDED(IMFSample_GetUINT32(out_samp, &MFSampleExtension_CleanPoint, &cp)) && cp) ? 1 : 0;
+        IMFMediaBuffer *cbuf = NULL;
+        if (SUCCEEDED(IMFSample_ConvertToContiguousBuffer(out_samp, &cbuf)) && cbuf) {
+            BYTE *ptr = NULL;
+            DWORD max_len = 0, cur_len = 0;
+            if (SUCCEEDED(IMFMediaBuffer_Lock(cbuf, &ptr, &max_len, &cur_len)) && ptr && cur_len > 0) {
+                if (!e->extradata) {
+                    int32_t ed_len = 0;
+                    uint8_t *ed = build_avcc_from_annexb(ptr, (size_t)cur_len, &ed_len);
+                    if (ed && ed_len > 0) {
+                        e->extradata = ed;
+                        e->extradata_len = ed_len;
+                    }
+                }
+                if (!is_key && mf_annexb_has_idr(ptr, (size_t)cur_len)) is_key = 1;
+
+                int64_t s_pts = 0, s_dts = 0, s_dur = 0;
+                pv_resolve_sample_timing(e->sample_count, e->sample_count, 0, e->sample_count,
+                                         e->in_timings, e->in_count, &s_pts, &s_dts, &s_dur, NULL);
+
+                if (e->is_live) {
+                    uint8_t *lbuf = NULL;
+                    int64_t lsz = 0;
+                    if (pv_pack_pkt_bytes(XUM_VCODEC_H264, ptr, (int32_t)cur_len, &lbuf, &lsz) == 0 && lsz > 0 && lbuf) {
+                        if (e->live_count >= e->live_cap) {
+                            int64_t ncap = (e->live_cap == 0) ? 32 : (e->live_cap * 2);
+                            XumPvLivePkt *nl = (XumPvLivePkt *)realloc(
+                                e->live_pkts, (size_t)ncap * sizeof(XumPvLivePkt));
+                            if (nl) { e->live_pkts = nl; e->live_cap = ncap; }
+                        }
+                        if (e->live_count < e->live_cap) {
+                            e->live_pkts[e->live_count].data = lbuf;
+                            e->live_pkts[e->live_count].size = lsz;
+                            e->live_pkts[e->live_count].pts = s_pts;
+                            e->live_pkts[e->live_count].dts = s_dts;
+                            e->live_pkts[e->live_count].is_key = is_key;
+                            e->live_pkts[e->live_count].dur = s_dur;
+                            e->live_count++;
+                            e->sample_count++;
+                        } else {
+                            free(lbuf);
+                            e->last_err = -4;
+                        }
+                    } else {
+                        free(lbuf);
+                    }
+                } else {
+                    int64_t written = 0;
+                    if (pv_write_pkt_bytes(XUM_VCODEC_H264, e->vdat_fp, ptr, (int32_t)cur_len, &written) == 0 && written > 0) {
+                        if (e->sample_count >= e->sample_cap) {
+                            int64_t ncap = (e->sample_cap == 0) ? 128 : (e->sample_cap * 2);
+                            XumPvEncSample *ns = (XumPvEncSample *)realloc(
+                                e->samples, (size_t)ncap * sizeof(XumPvEncSample));
+                            if (ns) { e->samples = ns; e->sample_cap = ncap; }
+                        }
+                        if (e->sample_count < e->sample_cap) {
+                            e->samples[e->sample_count].offset = e->out_offset;
+                            e->samples[e->sample_count].size = written;
+                            e->samples[e->sample_count].pts = s_pts;
+                            e->samples[e->sample_count].dts = s_dts;
+                            e->samples[e->sample_count].duration = s_dur;
+                            e->samples[e->sample_count].is_key = is_key;
+                            e->samples[e->sample_count].in_idx = -1;
+                            e->sample_count++;
+                            e->out_offset += written;
+                        }
+                    }
+                }
+                IMFMediaBuffer_Unlock(cbuf);
+            }
+            IMFMediaBuffer_Release(cbuf);
+        }
+        IMFSample_Release(out_samp);
+    }
+}
+
+static XumPvEncoder *mf_venc_create_h264(int64_t w, int64_t h, int64_t fps_num, int64_t fps_den,
+                                         int64_t br_bps, int64_t maxrate_bps, int64_t gop,
+                                         int64_t zerolatency, int is_live, FILE *vdat_fp) {
+    xum_call_once(&g_mf_vid_once, init_mf_vid_once);
+    if (!g_mf_vid_ready || w <= 0 || h <= 0) return NULL;
+    uint32_t fn = (fps_num > 0) ? (uint32_t)fps_num : 30u;
+    uint32_t fd = (fps_den > 0) ? (uint32_t)fps_den : 1u;
+    uint32_t br = (br_bps > 0) ? (uint32_t)br_bps : 2000000u;
+
+    IMFTransform *mft = NULL;
+    if (FAILED(CoCreateInstance(&kCLSID_CMSH264EncoderMFT, NULL, CLSCTX_INPROC_SERVER,
+                                &IID_IMFTransform, (void **)&mft)) || !mft) {
+        return NULL;
+    }
+
+    IMFMediaType *out_mt = NULL;
+    if (FAILED(MFCreateMediaType(&out_mt)) || !out_mt) {
+        IMFTransform_Release(mft);
+        return NULL;
+    }
+    IMFMediaType_SetGUID(out_mt, &MF_MT_MAJOR_TYPE, &MFMediaType_Video);
+    IMFMediaType_SetGUID(out_mt, &MF_MT_SUBTYPE, &MFVideoFormat_H264);
+    IMFMediaType_SetUINT32(out_mt, &MF_MT_AVG_BITRATE, br);
+    IMFMediaType_SetUINT32(out_mt, &MF_MT_INTERLACE_MODE, 2 /* Progressive */);
+    IMFMediaType_SetUINT64(out_mt, &MF_MT_FRAME_SIZE, mf_pack_u32_pair((uint32_t)w, (uint32_t)h));
+    IMFMediaType_SetUINT64(out_mt, &MF_MT_FRAME_RATE, mf_pack_u32_pair(fn, fd));
+    IMFMediaType_SetUINT64(out_mt, &MF_MT_PIXEL_ASPECT_RATIO, mf_pack_u32_pair(1u, 1u));
+    IMFMediaType_SetUINT32(out_mt, &MF_MT_MPEG2_PROFILE, 77 /* H.264 Main */);
+    if (FAILED(IMFTransform_SetOutputType(mft, 0, out_mt, 0))) {
+        IMFMediaType_DeleteItem(out_mt, &MF_MT_MPEG2_PROFILE);
+        if (FAILED(IMFTransform_SetOutputType(mft, 0, out_mt, 0))) {
+            IMFMediaType_Release(out_mt);
+            IMFTransform_Release(mft);
+            return NULL;
+        }
+    }
+    IMFMediaType_Release(out_mt);
+
+    int in_nv12 = 1;
+    int in_ok = 0;
+    for (int attempt = 0; attempt < 2 && !in_ok; attempt++) {
+        IMFMediaType *in_mt = NULL;
+        if (FAILED(MFCreateMediaType(&in_mt)) || !in_mt) break;
+        const GUID *sub = (attempt == 0) ? &MFVideoFormat_NV12 : &MFVideoFormat_I420;
+        IMFMediaType_SetGUID(in_mt, &MF_MT_MAJOR_TYPE, &MFMediaType_Video);
+        IMFMediaType_SetGUID(in_mt, &MF_MT_SUBTYPE, sub);
+        IMFMediaType_SetUINT64(in_mt, &MF_MT_FRAME_SIZE, mf_pack_u32_pair((uint32_t)w, (uint32_t)h));
+        IMFMediaType_SetUINT64(in_mt, &MF_MT_FRAME_RATE, mf_pack_u32_pair(fn, fd));
+        IMFMediaType_SetUINT32(in_mt, &MF_MT_INTERLACE_MODE, 2 /* Progressive */);
+        IMFMediaType_SetUINT64(in_mt, &MF_MT_PIXEL_ASPECT_RATIO, mf_pack_u32_pair(1u, 1u));
+        IMFMediaType_SetUINT32(in_mt, &MF_MT_DEFAULT_STRIDE, (uint32_t)w);
+        if (SUCCEEDED(IMFTransform_SetInputType(mft, 0, in_mt, 0))) {
+            in_nv12 = (attempt == 0) ? 1 : 0;
+            in_ok = 1;
+        }
+        IMFMediaType_Release(in_mt);
+    }
+    if (!in_ok) {
+        IMFTransform_Release(mft);
+        return NULL;
+    }
+
+    ICodecAPI *api = NULL;
+    if (SUCCEEDED(IMFTransform_QueryInterface(mft, &kIID_ICodecAPI, (void **)&api)) && api) {
+        mf_venc_set_u32(api, &kCODECAPI_AVEncCommonRateControlMode, zerolatency ? 0u : 2u);
+        mf_venc_set_u32(api, &kCODECAPI_AVEncCommonMeanBitRate, br);
+        if (maxrate_bps > 0) {
+            mf_venc_set_u32(api, &kCODECAPI_AVEncCommonMaxBitRate, (uint32_t)maxrate_bps);
+        }
+        if (gop > 0) {
+            mf_venc_set_u32(api, &kCODECAPI_AVEncMPVGOPSize, (uint32_t)gop);
+        }
+        mf_venc_set_u32(api, &kCODECAPI_AVEncMPVDefaultBPictureCount, 0u);
+        if (zerolatency) {
+            mf_venc_set_bool(api, &kCODECAPI_AVEncCommonLowLatency, 1);
+            mf_venc_set_bool(api, &kCODECAPI_AVEncCommonRealTime, 1);
+        }
+    }
+
+    XumPvEncoder *e = (XumPvEncoder *)calloc(1, sizeof(XumPvEncoder));
+    if (!e) {
+        if (api) ICodecAPI_Release(api);
+        IMFTransform_Release(mft);
+        return NULL;
+    }
+    e->codec_id = XUM_VCODEC_H264;
+    e->w = (int32_t)w;
+    e->h = (int32_t)h;
+    e->pix_fmt = XUM_AV_PIX_FMT_YUV420P;
+    e->mf_mft = mft;
+    e->mf_codec_api = api;
+    e->mf_in_nv12 = in_nv12;
+    e->mf_frame_dur_100ns = (int64_t)((10000000.0 * (double)fd) / (double)fn);
+    e->vdat_fp = vdat_fp;
+    e->is_live = is_live;
+
+    MFT_OUTPUT_STREAM_INFO info;
+    memset(&info, 0, sizeof(info));
+    if (SUCCEEDED(IMFTransform_GetOutputStreamInfo(mft, 0, &info))) {
+        e->mf_provides_samples = (info.dwFlags & MFT_OUTPUT_STREAM_PROVIDES_SAMPLES) ? 1 : 0;
+        e->mf_out_min_bytes = (uint32_t)info.cbSize;
+    }
+
+    IMFTransform_ProcessMessage(mft, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
+    IMFTransform_ProcessMessage(mft, MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
+
+    IMFMediaType *cur_out = NULL;
+    if (SUCCEEDED(IMFTransform_GetOutputCurrentType(mft, 0, &cur_out)) && cur_out) {
+        UINT32 seq_sz = 0;
+        if (SUCCEEDED(IMFMediaType_GetBlobSize(cur_out, &MF_MT_MPEG_SEQUENCE_HEADER, &seq_sz)) && seq_sz > 0 && seq_sz <= 4096u) {
+            uint8_t *seq = (uint8_t *)malloc(seq_sz);
+            if (seq) {
+                if (SUCCEEDED(IMFMediaType_GetBlob(cur_out, &MF_MT_MPEG_SEQUENCE_HEADER, seq, seq_sz, &seq_sz))) {
+                    int32_t ed_len = 0;
+                    uint8_t *ed = build_avcc_from_annexb(seq, seq_sz, &ed_len);
+                    if (ed && ed_len > 0) {
+                        e->extradata = ed;
+                        e->extradata_len = ed_len;
+                    }
+                }
+                free(seq);
+            }
+        }
+        IMFMediaType_Release(cur_out);
+    }
+    return e;
+}
+
+static int64_t mf_venc_submit_yuv420p(XumPvEncoder *e, int64_t frame_idx) {
+    int32_t w = e->w, h = e->h;
+    int32_t cw = w >> 1, ch = h >> 1;
+    size_t y_bytes = (size_t)w * (size_t)h;
+    size_t uv_bytes = (size_t)cw * (size_t)ch;
+    size_t total = y_bytes + 2u * uv_bytes;
+    IMFSample *samp = NULL;
+    IMFMediaBuffer *mb = NULL;
+    if (FAILED(MFCreateSample(&samp)) || !samp) return -2;
+    if (FAILED(MFCreateMemoryBuffer((DWORD)total, &mb)) || !mb) {
+        IMFSample_Release(samp);
+        return -2;
+    }
+    BYTE *ptr = NULL;
+    if (SUCCEEDED(IMFMediaBuffer_Lock(mb, &ptr, NULL, NULL)) && ptr) {
+        const uint8_t *yp = e->mf_yuv_buf;
+        const uint8_t *up = yp + y_bytes;
+        const uint8_t *vp = up + uv_bytes;
+        memcpy(ptr, yp, y_bytes);
+        if (e->mf_in_nv12) {
+            uint8_t *dst_uv = ptr + y_bytes;
+            for (size_t i = 0; i < uv_bytes; i++) {
+                dst_uv[i * 2 + 0] = up[i];
+                dst_uv[i * 2 + 1] = vp[i];
+            }
+        } else {
+            memcpy(ptr + y_bytes, up, uv_bytes);
+            memcpy(ptr + y_bytes + uv_bytes, vp, uv_bytes);
+        }
+        IMFMediaBuffer_Unlock(mb);
+        IMFMediaBuffer_SetCurrentLength(mb, (DWORD)total);
+        IMFSample_AddBuffer(samp, mb);
+        IMFSample_SetSampleTime(samp, (LONGLONG)(frame_idx * e->mf_frame_dur_100ns));
+        IMFSample_SetSampleDuration(samp, (LONGLONG)e->mf_frame_dur_100ns);
+        HRESULT hr = IMFTransform_ProcessInput(e->mf_mft, 0, samp, 0);
+        if (hr == MF_E_NOTACCEPTING) {
+            mf_venc_drain(e);
+            (void)IMFTransform_ProcessInput(e->mf_mft, 0, samp, 0);
+        }
+    }
+    IMFMediaBuffer_Release(mb);
+    IMFSample_Release(samp);
+    mf_venc_drain(e);
+    return (int64_t)e->last_err;
+}
+#endif
+
 XUM_EXPORT void *xum_pvenc_create(int64_t codec_id, int64_t w, int64_t h,
                                   int64_t fps_num, int64_t fps_den, int64_t bitrate_bps,
                                   int64_t gop, const char *vdat_path) {
+#if XUM_OS_WINDOWS
+    if ((codec_id & 0xFF) == XUM_VCODEC_H264 && w > 0 && h > 0) {
+        FILE *fp = NULL;
+        if (vdat_path && vdat_path[0] != '\0') {
+            fp = xum_fopen(vdat_path, "wb");
+            if (!fp) return NULL;
+            (void)setvbuf(fp, NULL, _IOFBF, 1024u * 1024u);
+        }
+        XumPvEncoder *mfe = mf_venc_create_h264(w, h, fps_num, fps_den, bitrate_bps, 0, gop, 0, 0, fp);
+        if (mfe) return (void *)mfe;
+        if (fp) fclose(fp);
+    }
+#endif
     xum_call_once(&g_av_once, load_av_video_once);
     if (!g_av.loaded) return NULL;
     if (w <= 0 || h <= 0) return NULL;
@@ -2350,6 +3146,26 @@ XUM_EXPORT int64_t xum_pvenc_feed_rgba(void *handle, const uint8_t *rgba, int64_
     int64_t frame_idx = e->in_count;
     e->in_count++;
 
+#if XUM_OS_WINDOWS
+    if (e->mf_mft) {
+        int32_t w = e->w, h = e->h;
+        size_t y_bytes = (size_t)w * (size_t)h;
+        size_t uv_bytes = (size_t)(w >> 1) * (size_t)(h >> 1);
+        size_t need = y_bytes + 2u * uv_bytes;
+        if (need > e->mf_yuv_cap) {
+            uint8_t *nb = (uint8_t *)realloc(e->mf_yuv_buf, need);
+            if (!nb) return -2;
+            e->mf_yuv_buf = nb;
+            e->mf_yuv_cap = need;
+        }
+        xum_port_rgba32_to_yuv420p_mt(rgba, w, h,
+                                      e->mf_yuv_buf, w,
+                                      e->mf_yuv_buf + y_bytes, w >> 1,
+                                      e->mf_yuv_buf + y_bytes + uv_bytes, w >> 1);
+        return mf_venc_submit_yuv420p(e, frame_idx);
+    }
+#endif
+
     if (g_av.av_frame_make_writable(e->frame) < 0) return -3;
     if (e->pix_fmt == XUM_AV_PIX_FMT_YUV420P) {
         uint8_t *y_p = (uint8_t *)rd_ptr(e->frame, OFF_FRAME_DATA + 0);
@@ -2409,6 +3225,26 @@ XUM_EXPORT int64_t xum_pvenc_feed_rgb24(void *handle, const uint8_t *rgb24, int6
     int64_t frame_idx = e->in_count;
     e->in_count++;
 
+#if XUM_OS_WINDOWS
+    if (e->mf_mft) {
+        int32_t w = e->w, h = e->h;
+        size_t y_bytes = (size_t)w * (size_t)h;
+        size_t uv_bytes = (size_t)(w >> 1) * (size_t)(h >> 1);
+        size_t need = y_bytes + 2u * uv_bytes;
+        if (need > e->mf_yuv_cap) {
+            uint8_t *nb = (uint8_t *)realloc(e->mf_yuv_buf, need);
+            if (!nb) return -2;
+            e->mf_yuv_buf = nb;
+            e->mf_yuv_cap = need;
+        }
+        xum_port_rgb24_to_yuv420p_mt(rgb24, w, h,
+                                     e->mf_yuv_buf, w,
+                                     e->mf_yuv_buf + y_bytes, w >> 1,
+                                     e->mf_yuv_buf + y_bytes + uv_bytes, w >> 1);
+        return mf_venc_submit_yuv420p(e, frame_idx);
+    }
+#endif
+
     if (g_av.av_frame_make_writable(e->frame) < 0) return -3;
 
     uint8_t *y_p = (uint8_t *)rd_ptr(e->frame, OFF_FRAME_DATA + 0);
@@ -2438,6 +3274,18 @@ XUM_EXPORT int64_t xum_pvenc_feed_rgb24(void *handle, const uint8_t *rgb24, int6
 XUM_EXPORT int64_t xum_pvenc_flush(void *handle) {
     XumPvEncoder *e = (XumPvEncoder *)handle;
     if (!e) return -1;
+#if XUM_OS_WINDOWS
+    if (e->mf_mft) {
+        (void)IMFTransform_ProcessMessage(e->mf_mft, MFT_MESSAGE_COMMAND_DRAIN, 0);
+        mf_venc_drain(e);
+        if (e->vdat_fp) {
+            fflush(e->vdat_fp);
+            fclose(e->vdat_fp);
+            e->vdat_fp = NULL;
+        }
+        return (int64_t)e->last_err;
+    }
+#endif
     (void)g_av.send_frame(e->ctx, NULL);
     pvenc_drain(e);
     if (e->vdat_fp) {
@@ -2483,6 +3331,11 @@ XUM_EXPORT void xum_pvenc_destroy(void *handle) {
     XumPvEncoder *e = (XumPvEncoder *)handle;
     if (!e) return;
     if (e->vdat_fp) fclose(e->vdat_fp);
+#if XUM_OS_WINDOWS
+    if (e->mf_codec_api) ICodecAPI_Release(e->mf_codec_api);
+    if (e->mf_mft) IMFTransform_Release(e->mf_mft);
+    free(e->mf_yuv_buf);
+#endif
     if (e->pkt) g_av.packet_free(&e->pkt);
     if (e->frame) g_av.av_frame_free(&e->frame);
     if (e->ctx) av_free_context_locked(&e->ctx);
@@ -2502,6 +3355,15 @@ XUM_EXPORT void *xum_pvenc_create_live(int64_t codec_id, int64_t w, int64_t h,
                                        int64_t fps_num, int64_t fps_den,
                                        int64_t bitrate_kbps, int64_t maxrate_kbps,
                                        int64_t bufsize_kbps, int64_t gop, int64_t zerolatency) {
+#if XUM_OS_WINDOWS
+    if ((codec_id & 0xFF) == XUM_VCODEC_H264 && w > 0 && h > 0) {
+        int64_t br_bps = (bitrate_kbps > 0) ? (bitrate_kbps * 1000) : 2000000;
+        int64_t mr_bps = (maxrate_kbps > 0) ? (maxrate_kbps * 1000) : 0;
+        int64_t gp = (gop > 0) ? gop : ((fps_num > 0) ? fps_num : 30);
+        XumPvEncoder *mfe = mf_venc_create_h264(w, h, fps_num, fps_den, br_bps, mr_bps, gp, zerolatency, 1, NULL);
+        if (mfe) return (void *)mfe;
+    }
+#endif
     xum_call_once(&g_av_once, load_av_video_once);
     if (!g_av.loaded) return NULL;
     if (w <= 0 || h <= 0) return NULL;
@@ -2597,7 +3459,21 @@ XUM_EXPORT int64_t xum_pvenc_pop_packet(void *handle, uint8_t *dst, int64_t dst_
 XUM_EXPORT int64_t xum_pvenc_set_bitrate(void *handle, int64_t bitrate_kbps,
                                          int64_t maxrate_kbps, int64_t bufsize_kbps) {
     XumPvEncoder *e = (XumPvEncoder *)handle;
-    if (!e || !e->ctx) return -1;
+    if (!e) return -1;
+#if XUM_OS_WINDOWS
+    if (e->mf_mft) {
+        if (e->mf_codec_api) {
+            if (bitrate_kbps > 0) {
+                mf_venc_set_u32(e->mf_codec_api, &kCODECAPI_AVEncCommonMeanBitRate, (uint32_t)(bitrate_kbps * 1000));
+            }
+            if (maxrate_kbps > 0) {
+                mf_venc_set_u32(e->mf_codec_api, &kCODECAPI_AVEncCommonMaxBitRate, (uint32_t)(maxrate_kbps * 1000));
+            }
+        }
+        return 0;
+    }
+#endif
+    if (!e->ctx) return -1;
     if (bitrate_kbps > 0) {
         (void)g_av.av_opt_set_int(e->ctx, "b", bitrate_kbps * 1000, 0);
     }
@@ -3465,13 +4341,23 @@ XUM_EXPORT int64_t xum_pvpipe_extradata_copy(void *handle, uint8_t *dst, int64_t
 
 XUM_EXPORT int64_t xum_pvpipe_sample_count(void *handle) {
     XumPvPipe *p = (XumPvPipe *)handle;
-    return p ? p->sample_count : 0;
+    if (!p) return 0;
+    xum_mutex_lock(&p->q_lock);
+    int64_t cnt = p->sample_count;
+    xum_mutex_unlock(&p->q_lock);
+    return cnt;
 }
 
 XUM_EXPORT int64_t xum_pvpipe_sample_field(void *handle, int64_t idx, int64_t field) {
     XumPvPipe *p = (XumPvPipe *)handle;
-    if (!p || !p->samples || idx < 0 || idx >= p->sample_count) return 0;
+    if (!p) return 0;
+    xum_mutex_lock(&p->q_lock);
+    if (!p->samples || idx < 0 || idx >= p->sample_count) {
+        xum_mutex_unlock(&p->q_lock);
+        return 0;
+    }
     XumPvEncSample s = p->samples[idx];
+    xum_mutex_unlock(&p->q_lock);
     if (field == 0) return s.offset;
     if (field == 1) return s.size;
     if (field == 2) return s.pts;

@@ -14,9 +14,23 @@ pub const OS_MACOS = 0
 pub const OS_LINUX = 1
 pub const OS_WINDOWS = 2
 
+const POSIX_EINTR = 4
+const POSIX_IO_CHUNK = 134217728
+const KEY_XUM_TMP_SEQ = "xum.platform.tmp_seq"
+const KEY_XUM_DAEMON_SCHED = "xum.platform.daemon_sched"
+
 extern "C" {
     fn c_posix_read_raw(fd c_int, buf c_ptr, count c_size) i64 = "read"
     fn c_posix_write_raw(fd c_int, buf c_ptr, count c_size) i64 = "write"
+    fn c_posix_kill(pid c_int, sig c_int) c_int = "kill"
+}
+
+pub fn is_pid_alive(pid int) bool {
+    if pid <= 0 { << false }
+    if is_windows() { << true }
+    $rc := 0
+    unsafe { rc = int(c_posix_kill(c_int(pid), c_int(0))) }
+    << rc == 0
 }
 
 extern "C" link "kernel32" {
@@ -52,8 +66,14 @@ pub unsafe fn write_raw_fd(fd int, ptr c_ptr, count int) int {
     }
     $done := 0
     while done < count {
-        n := int(c_posix_write_raw(i32(fd), ffi.offset(ptr, done), u64(count - done)))
-        if n <= 0 { >> errors.new("platform: write failed") }
+        $chunk := count - done
+        if chunk > POSIX_IO_CHUNK { chunk = POSIX_IO_CHUNK }
+        n := int(c_posix_write_raw(i32(fd), ffi.offset(ptr, done), u64(chunk)))
+        if n < 0 {
+            if ffi.errno() == POSIX_EINTR { -> }
+            >> errors.new("platform: write failed")
+        }
+        if n == 0 { >> errors.new("platform: write failed (0 bytes)") }
         done += n
     }
     << done
@@ -86,7 +106,14 @@ pub unsafe fn read_stdin_raw(buf c_ptr, count int) int {
         if int(ok) == 0 || r <= 0 { << 0 }
         << r
     }
-    << int(c_posix_read_raw(i32(0), buf, u64(count)))
+    $chunk := count
+    if chunk > POSIX_IO_CHUNK { chunk = POSIX_IO_CHUNK }
+    while true {
+        n := int(c_posix_read_raw(i32(0), buf, u64(chunk)))
+        if n < 0 && ffi.errno() == POSIX_EINTR { -> }
+        << n
+    }
+    << 0
 }
 
 pub unsafe fn write_stdout_raw(buf c_ptr, count int) int {
@@ -101,8 +128,14 @@ pub unsafe fn write_stdout_raw(buf c_ptr, count int) int {
     }
     $done := 0
     while done < count {
-        n := int(c_posix_write_raw(i32(1), ffi.offset(buf, done), u64(count - done)))
-        if n <= 0 { << -1 }
+        $chunk := count - done
+        if chunk > POSIX_IO_CHUNK { chunk = POSIX_IO_CHUNK }
+        n := int(c_posix_write_raw(i32(1), ffi.offset(buf, done), u64(chunk)))
+        if n < 0 {
+            if ffi.errno() == POSIX_EINTR { -> }
+            << -1
+        }
+        if n == 0 { << -1 }
         done += n
     }
     << done
@@ -204,7 +237,15 @@ pub fn lib_filename(stem string) string {
     << "lib" + stem + ".so"
 }
 
-// Ordered list of dynamic library candidate paths (env override -> exe dir -> cwd -> system search).
+pub fn has_path_sep(p &string) bool {
+    for i in 0:p.len {
+        c := p[i] & 255
+        if c == 47 || c == 92 { << true }
+    }
+    << false
+}
+
+// Ordered list of dynamic library candidate paths (env override -> exe dir -> repo cwd/native -> system search).
 pub fn native_lib_candidates(env_var string, stem string) []string {
     $cands := []string{}
     if env_var.len > 0 {
@@ -212,34 +253,76 @@ pub fn native_lib_candidates(env_var string, stem string) []string {
         if ep.len > 0 { cands.push(ep) }
     }
     lib := lib_filename(stem + "")
+    nd := os.getenv("XUM_NATIVE_DIR")
+    if nd.len > 0 {
+        cands.push(join_path(nd + "", lib + ""))
+    }
     args := os.args()
+    $exe_has_dir := false
     if args.len > 0 {
         exe := args[0] + ""
-        ed := dir_of(&exe)
-        cands.push(join_path(join_path(ed + "", "native"), lib + ""))
-        cands.push(join_path(ed + "", lib + ""))
+        if has_path_sep(&exe) {
+            exe_has_dir = true
+            ed := dir_of(&exe)
+            cands.push(join_path(join_path(ed + "", "native"), lib + ""))
+            cands.push(join_path(ed + "", lib + ""))
+        }
     }
     cwd := os.getwd()
-    if cwd.len > 0 {
+    is_repo_cwd := cwd.len > 0 && try_exists_plat(join_path(cwd + "", "xu.xun"))
+    if is_repo_cwd {
         cands.push(join_path(join_path(cwd + "", "native"), lib + ""))
-        cands.push(join_path(cwd + "", lib + ""))
     }
     // Also check "lib<stem>.dll" on Windows MinGW builds as a secondary alias
     if xu_target_os() == OS_WINDOWS {
         alt := "lib" + stem + ".dll"
-        if args.len > 0 {
+        if nd.len > 0 {
+            cands.push(join_path(nd + "", alt + ""))
+        }
+        if exe_has_dir {
             exe := args[0] + ""
             ed := dir_of(&exe)
             cands.push(join_path(join_path(ed + "", "native"), alt + ""))
             cands.push(join_path(ed + "", alt + ""))
         }
-        if cwd.len > 0 {
+        if is_repo_cwd {
             cands.push(join_path(join_path(cwd + "", "native"), alt + ""))
         }
         cands.push(alt)
     }
     cands.push(lib)
     << cands
+}
+
+pub fn unique_temp_path(dir string, prefix string, ext string) string {
+    $d := dir + ""
+    if d.len == 0 { d = temp_dir() }
+    $seq := 0
+    unsafe {
+        seq = atomic_add(ffi.process_slot(&KEY_XUM_TMP_SEQ), 1)
+    }
+    name := prefix + "_" + strconv.itoa(os.getpid()) + "_" + strconv.itoa(seq) + "_" + strconv.itoa(now_ns() & 0x7FFFFFFF) + ext
+    << join_path(d, name)
+}
+
+pub fn stage_output_path(dst_path string) string {
+    << unique_temp_path(dir_of(&dst_path), ".xum_stage", ".tmp")
+}
+
+pub fn mark_daemon_scheduler_active() {
+    unsafe {
+        atomic_store(ffi.process_slot(&KEY_XUM_DAEMON_SCHED), 1)
+    }
+}
+
+pub fn is_daemon_scheduler_active() bool {
+    unsafe {
+        << atomic_load(ffi.process_slot(&KEY_XUM_DAEMON_SCHED)) != 0
+    }
+}
+
+pub fn should_manage_cli_scheduler() bool {
+    << !is_daemon_scheduler_active()
 }
 
 fn try_rename_plat(old_p string, new_p string) bool {

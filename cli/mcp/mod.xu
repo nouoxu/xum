@@ -109,24 +109,78 @@ struct LineRead {
     eof bool
 }
 
-fn read_raw_line_bytes() LineRead {
-    $bytes := []int{}
-    $eof := false
+struct McpStdinBuf {
+    buf []u8
+    pos int
+    len int
+    eof bool
+}
+
+fn new_mcp_stdin_buf() McpStdinBuf {
+    $b := []u8{}
+    b.resize_zero(16384)
+    << McpStdinBuf{buf: b, pos: 0, len: 0, eof: false}
+}
+
+fn (r $&McpStdinBuf) refill() int {
+    if r.eof { << 0 }
+    $n := 0
     unsafe {
-        ch := ffi.malloc(1)
-        while true {
-            n := platform.read_stdin_raw(ch, 1)
-            if n <= 0 {
-                if bytes.len == 0 { eof = true }
+        n = platform.read_stdin_raw(ffi.bytes_mut_ptr($&r.buf), r.buf.len)
+    }
+    if n <= 0 {
+        r.eof = true
+        r.pos = 0
+        r.len = 0
+        << 0
+    }
+    r.pos = 0
+    r.len = n
+    << n
+}
+
+fn (r $&McpStdinBuf) read_line() LineRead {
+    $bytes := []int{}
+    $saw_eof := false
+    while true {
+        if r.pos >= r.len {
+            if r.refill() <= 0 {
+                if bytes.len == 0 { saw_eof = true }
                 <-
             }
-            b := int(ffi.read_u8(ch, 0))
-            if b == 10 { <- }
+        }
+        $found_nl := false
+        while r.pos < r.len {
+            b := int(r.buf[r.pos])
+            r.pos += 1
+            if b == 10 {
+                found_nl = true
+                <-
+            }
             if b != 13 { bytes.push(b) }
         }
-        ffi.free(ch)
+        if found_nl { <- }
     }
-    << LineRead{line: string_from_bytes(bytes), eof: eof}
+    << LineRead{line: string_from_bytes(bytes), eof: saw_eof}
+}
+
+fn (r $&McpStdinBuf) read_exact(n int) string {
+    if n <= 0 || n > 16777216 { << "" }
+    $bytes := []int{}
+    bytes.reserve(n)
+    while bytes.len < n {
+        if r.pos >= r.len {
+            if r.refill() <= 0 { <- }
+        }
+        $take := r.len - r.pos
+        need := n - bytes.len
+        if take > need { take = need }
+        for i in 0:take {
+            bytes.push(int(r.buf[r.pos + i]))
+        }
+        r.pos += take
+    }
+    << string_from_bytes(bytes)
 }
 
 fn parse_cl_mcp(raw &string) int {
@@ -144,29 +198,8 @@ fn parse_cl_mcp(raw &string) int {
     << n
 }
 
-fn read_exact_stdin(n int) string {
-    if n <= 0 || n > 16777216 { << "" }
-    $bytes := []int{}
-    bytes.reserve(n)
-    unsafe {
-        buf := ffi.malloc(n)
-        if ffi.is_null(buf) { << "" }
-        $got := 0
-        while got < n {
-            rc := platform.read_stdin_raw(ffi.offset(buf, got), n - got)
-            if rc <= 0 { <- }
-            got += rc
-        }
-        for i in 0:got {
-            bytes.push(int(ffi.read_u8(buf, i)))
-        }
-        ffi.free(buf)
-    }
-    << string_from_bytes(bytes)
-}
-
-fn mcp_read_line() LineRead {
-    first := read_raw_line_bytes()
+fn mcp_read_line(rb $&McpStdinBuf) LineRead {
+    first := rb.read_line()
     if first.eof && first.line.len == 0 { << first }
     trimmed := strings.trim_space(&first.line)
     low := strings.to_lower(&trimmed)
@@ -180,7 +213,7 @@ fn mcp_read_line() LineRead {
             if parsed < 0 { bad_cl = true } else { content_len = parsed }
         }
         while true {
-            hdr := read_raw_line_bytes()
+            hdr := rb.read_line()
             if hdr.eof && hdr.line.len == 0 {
                 saw_eof = true
                 <-
@@ -197,7 +230,7 @@ fn mcp_read_line() LineRead {
         if bad_cl || content_len <= 0 || content_len > 16777216 {
             << LineRead{line: "", eof: saw_eof}
         }
-        body := read_exact_stdin(content_len)
+        body := rb.read_exact(content_len)
         is_eof := (body.len == 0)
         << LineRead{line: body, eof: is_eof}
     }
@@ -367,7 +400,14 @@ fn mcp_handle_tool_call(id_json string, doc &json.Doc, params int) string {
 }
 
 fn mcp_handle_tool_call_inner(id_json string, tname string, doc &json.Doc, args_n int) string {
+    $r := mcp_core_group_a(id_json + "", tname + "", doc, args_n)
+    if r.len > 0 { << r }
+    r = mcp_core_group_b(id_json + "", tname + "", doc, args_n)
+    if r.len > 0 { << r }
+    << mcp_core_group_c(id_json + "", tname + "", doc, args_n)
+}
 
+fn mcp_core_group_a_1(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_plugins" {
         list := plugin.probe_all()
         $j := "{\"plugins\":["
@@ -383,7 +423,6 @@ fn mcp_handle_tool_call_inner(id_json string, tname string, doc &json.Doc, args_
         j = j + "]}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_probe" {
         np := doc.get(args_n, "path")
         if np < 0 { << mcp_err(id_json, -32602, "xum_probe requires 'path'") }
@@ -392,7 +431,6 @@ fn mcp_handle_tool_call_inner(id_json string, tname string, doc &json.Doc, args_
         j := build_probe_json_str(&info)
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_quality" {
         nr := doc.get(args_n, "ref")
         nd := doc.get(args_n, "dist")
@@ -412,7 +450,6 @@ fn mcp_handle_tool_call_inner(id_json string, tname string, doc &json.Doc, args_
             ",\"fps\":" + f2(q.fps) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_loudness" {
         np := doc.get(args_n, "path")
         if np < 0 { << mcp_err(id_json, -32602, "xum_loudness requires 'path'") }
@@ -428,7 +465,10 @@ fn mcp_handle_tool_call_inner(id_json string, tname string, doc &json.Doc, args_
             ",\"elapsed_ms\":" + f2(rep.elapsed_ms) + "}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_core_group_a_2(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_silence" {
         np := doc.get(args_n, "path")
         if np < 0 { << mcp_err(id_json, -32602, "xum_silence requires 'path'") }
@@ -448,7 +488,6 @@ fn mcp_handle_tool_call_inner(id_json string, tname string, doc &json.Doc, args_
         j = j + "]}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_diff" {
         nr := doc.get(args_n, "ref")
         nd := doc.get(args_n, "dist")
@@ -470,7 +509,6 @@ fn mcp_handle_tool_call_inner(id_json string, tname string, doc &json.Doc, args_
             ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_package" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output_dir")
@@ -521,7 +559,6 @@ fn mcp_handle_tool_call_inner(id_json string, tname string, doc &json.Doc, args_
             ",\"fps\":" + f2(rep.fps) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_thumb" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -539,7 +576,10 @@ fn mcp_handle_tool_call_inner(id_json string, tname string, doc &json.Doc, args_
             ",\"height\":" + strconv.itoa(rep.height) + ",\"tiles_decoded\":" + strconv.itoa(rep.tiles_decoded) + "}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_core_group_a_3(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_scenes" {
         ni := doc.get(args_n, "input")
         if ni < 0 { << mcp_err(id_json, -32602, "xum_scenes requires 'input'") }
@@ -559,7 +599,6 @@ fn mcp_handle_tool_call_inner(id_json string, tname string, doc &json.Doc, args_
         j = j + "]}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_concat" {
         ni := doc.get(args_n, "inputs")
         no := doc.get(args_n, "output")
@@ -578,7 +617,6 @@ fn mcp_handle_tool_call_inner(id_json string, tname string, doc &json.Doc, args_
             ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_qc" {
         ni := doc.get(args_n, "input")
         if ni < 0 { << mcp_err(id_json, -32602, "xum_qc requires 'input'") }
@@ -596,7 +634,20 @@ fn mcp_handle_tool_call_inner(id_json string, tname string, doc &json.Doc, args_
         j = j + "]}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_core_group_a(id_json string, tname string, doc &json.Doc, args_n int) string {
+    r1 := mcp_core_group_a_1(id_json + "", tname + "", doc, args_n)
+    if r1.len > 0 { << r1 }
+    r2 := mcp_core_group_a_2(id_json + "", tname + "", doc, args_n)
+    if r2.len > 0 { << r2 }
+    r3 := mcp_core_group_a_3(id_json + "", tname + "", doc, args_n)
+    if r3.len > 0 { << r3 }
+    << ""
+}
+
+fn mcp_core_group_b_1(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_mix" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -615,7 +666,6 @@ fn mcp_handle_tool_call_inner(id_json string, tname string, doc &json.Doc, args_
             ",\"output_lufs\":" + f2(rep.output_lufs) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_trim" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -637,7 +687,6 @@ fn mcp_handle_tool_call_inner(id_json string, tname string, doc &json.Doc, args_
             ",\"saved_pct\":" + f2(rep.saved_pct) + ",\"kept_segments\":" + strconv.itoa(rep.kept_segments) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_gif" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -655,11 +704,13 @@ fn mcp_handle_tool_call_inner(id_json string, tname string, doc &json.Doc, args_
             ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_push" {
         << handle_xum_push_mcp(id_json, doc, args_n)
     }
+    << ""
+}
 
+fn mcp_core_group_b_2(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_compose" {
         na := doc.get(args_n, "input_a")
         nb := doc.get(args_n, "input_b")
@@ -680,7 +731,6 @@ fn mcp_handle_tool_call_inner(id_json string, tname string, doc &json.Doc, args_
             ",\"fps\":" + f2(rep.fps) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_batch" {
         ni := doc.get(args_n, "in_dir")
         no := doc.get(args_n, "out_dir")
@@ -708,7 +758,6 @@ fn mcp_handle_tool_call_inner(id_json string, tname string, doc &json.Doc, args_
             ",\"total_frames\":" + strconv.itoa(rep.total_frames) + ",\"aggregate_fps\":" + f2(rep.aggregate_fps) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_waveform" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -723,7 +772,6 @@ fn mcp_handle_tool_call_inner(id_json string, tname string, doc &json.Doc, args_
             ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_speed" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -740,7 +788,10 @@ fn mcp_handle_tool_call_inner(id_json string, tname string, doc &json.Doc, args_
             ",\"output_duration_sec\":" + f2(rep.output_duration_sec) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_core_group_b_3(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_tag" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -766,7 +817,6 @@ fn mcp_handle_tool_call_inner(id_json string, tname string, doc &json.Doc, args_
             ",\"sub_cues\":" + strconv.itoa(rep.sub_cues) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_extract" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -782,7 +832,6 @@ fn mcp_handle_tool_call_inner(id_json string, tname string, doc &json.Doc, args_
             ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_frames" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "out_dir")
@@ -800,7 +849,6 @@ fn mcp_handle_tool_call_inner(id_json string, tname string, doc &json.Doc, args_
             ",\"frames_exported\":" + strconv.itoa(rep.frames_exported) + ",\"total_bytes\":" + strconv.itoa(rep.total_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_enhance" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -817,7 +865,20 @@ fn mcp_handle_tool_call_inner(id_json string, tname string, doc &json.Doc, args_
             ",\"video_zero_copy\":" + bstr(rep.video_zero_copy) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_core_group_b(id_json string, tname string, doc &json.Doc, args_n int) string {
+    r1 := mcp_core_group_b_1(id_json + "", tname + "", doc, args_n)
+    if r1.len > 0 { << r1 }
+    r2 := mcp_core_group_b_2(id_json + "", tname + "", doc, args_n)
+    if r2.len > 0 { << r2 }
+    r3 := mcp_core_group_b_3(id_json + "", tname + "", doc, args_n)
+    if r3.len > 0 { << r3 }
+    << ""
+}
+
+fn mcp_core_group_c_1(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_slideshow" {
         ni := doc.get(args_n, "inputs")
         no := doc.get(args_n, "output")
@@ -841,7 +902,6 @@ fn mcp_handle_tool_call_inner(id_json string, tname string, doc &json.Doc, args_
             ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_fingerprint" {
         ni := doc.get(args_n, "input")
         if ni < 0 { << mcp_err(id_json, -32602, "xum_fingerprint requires 'input'") }
@@ -859,7 +919,6 @@ fn mcp_handle_tool_call_inner(id_json string, tname string, doc &json.Doc, args_
             ",\"duration_sec\":" + f2(fa.duration_sec) + ",\"elapsed_ms\":" + f2(fa.elapsed_ms) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_doctor" {
         os_n := platform.os_name()
         has_hw := hw.apple_available()
@@ -885,13 +944,10 @@ fn mcp_handle_tool_call_inner(id_json string, tname string, doc &json.Doc, args_
             ",\"mcp_agent_tools\":" + strconv.itoa(mcp_tool_count_agent()) + "}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
-    v2_res := mcp_handle_v2_tool(id_json + "", tname + "", doc, args_n)
-    if v2_res.len > 0 { << v2_res }
-
-    v3_res := mcp_handle_v3_tool(id_json + "", tname + "", doc, args_n)
-    if v3_res.len > 0 { << v3_res }
-
+fn mcp_core_group_c_2(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_cropdetect" {
         ni := doc.get(args_n, "input")
         if ni < 0 { << mcp_err(id_json, -32602, "xum_cropdetect requires 'input'") }
@@ -1044,6 +1100,18 @@ fn mcp_handle_tool_call_inner(id_json string, tname string, doc &json.Doc, args_
     << mcp_err(id_json, -32601, "unknown tool: " + tname)
 }
 
+fn mcp_core_group_c(id_json string, tname string, doc &json.Doc, args_n int) string {
+    r1 := mcp_core_group_c_1(id_json + "", tname + "", doc, args_n)
+    if r1.len > 0 { << r1 }
+    v2_res := mcp_handle_v2_tool(id_json + "", tname + "", doc, args_n)
+    if v2_res.len > 0 { << v2_res }
+
+    v3_res := mcp_handle_v3_tool(id_json + "", tname + "", doc, args_n)
+    if v3_res.len > 0 { << v3_res }
+
+    << mcp_core_group_c_2(id_json + "", tname + "", doc, args_n)
+}
+
 pub fn mcp_dispatch_request(version &string, profile &string, raw_line &string) string {
     trimmed := strings.trim_space(raw_line)
     if trimmed.len == 0 { << "" }
@@ -1123,8 +1191,9 @@ pub fn serve_stdio(version string) int {
 }
 
 pub fn serve_stdio_profile(version string, profile string) int {
+    $rb := new_mcp_stdin_buf()
     while true {
-        lr := mcp_read_line()
+        lr := mcp_read_line($&rb)
         if lr.eof && lr.line.len == 0 { <- }
         trimmed := strings.trim_space(&lr.line)
         if trimmed.len == 0 { -> }

@@ -143,7 +143,7 @@ pub fn detect_crop(path string, limit int, max_samples int) CropReport {
     if nsamp <= 0 { nsamp = 8 }
     if !hw.apple_vt_available() && !hw.portable_video_available() { >> errors.new("xum cropdetect: no video decoder available") }
 
-    $src := detect.open_muxable_source(path + "", path + ".xum_crop") >>>
+    $src := detect.open_muxable_source(path + "", "") >>>
     info := &src.info
     vidx := find_video_idx(info)
     if vidx < 0 {

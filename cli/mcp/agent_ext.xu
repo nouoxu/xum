@@ -2203,6 +2203,7 @@ fn handle_http_conn_mcp(cfd int, ver string, prof string, sem chan int) {
 }
 
 pub fn serve_http_mcp(version string, profile string, listen_addr string) int {
+    platform.mark_daemon_scheduler_active()
     $addr := strings.trim_space(&listen_addr)
     if addr.len == 0 { addr = "127.0.0.1:8788" }
     $ver := version + ""

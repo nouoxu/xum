@@ -9,6 +9,7 @@
 rational #"github.com/xulang-org/xum/core/rational"
 color #"github.com/xulang-org/xum/core/color"
 media #"github.com/xulang-org/xum/core/media"
+platform #"github.com/xulang-org/xum/core/platform"
 mp4 #"github.com/xulang-org/xum/format/mp4"
 overlay #"github.com/xulang-org/xum/gpu_filter/overlay"
 hw #"github.com/xulang-org/xum/codec/hw"
@@ -172,7 +173,7 @@ fn load_images_parallel(paths &[]string, start int, count int) []ImgLoadOut {
         ridx := r.idx
         res[ridx] = r
     }
-    if actual > 1 { pool.stop_scheduler() }
+    if actual > 1 && platform.should_manage_cli_scheduler() { pool.stop_scheduler() }
     if first_err.len > 0 { >> errors.new("xum slideshow: " + first_err) }
     << res
 }

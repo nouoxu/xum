@@ -638,7 +638,8 @@ fn parse_strl(m &mmap.Mapping, start int, end int, streams $&[]media.StreamInfo,
     tmeta.push(meta)
 }
 
-fn walk_movi_chunks(m &mmap.Mapping, start int, end int, streams $&[]media.StreamInfo) {
+fn walk_movi_chunks(m &mmap.Mapping, start int, end int, streams $&[]media.StreamInfo, depth int) {
+    if depth > 16 { << }
     $pos := start
     while pos + 8 <= end {
         cid := rd_str(m, pos, 4)
@@ -649,7 +650,7 @@ fn walk_movi_chunks(m &mmap.Mapping, start int, end int, streams $&[]media.Strea
         if cid == "LIST" && csz >= 4 {
             ltype := rd_str(m, body, 4)
             if ltype == "rec " {
-                walk_movi_chunks(m, body + 4, body + csz, streams)
+                walk_movi_chunks(m, body + 4, body + csz, streams, depth + 1)
             }
         } else {
             sidx := parse_chunk_stream_idx(&cid)
@@ -739,7 +740,7 @@ pub fn parse(m &mmap.Mapping, path string) media.ContainerInfo {
                 }
             } else if ltype == "movi" {
                 movi_fourcc_off = body
-                walk_movi_chunks(m, body + 4, body + csz, $&streams)
+                walk_movi_chunks(m, body + 4, body + csz, $&streams, 0)
             }
         } else if cid == "idx1" {
             has_idx1 = true
@@ -758,7 +759,7 @@ pub fn parse(m &mmap.Mapping, path string) media.ContainerInfo {
                     abody := ap + 8
                     if acsz < 0 || abody + acsz > aend { acsz = aend - abody }
                     if acid == "LIST" && acsz >= 4 && rd_str(m, abody, 4) == "movi" {
-                        walk_movi_chunks(m, abody + 4, abody + acsz, $&streams)
+                        walk_movi_chunks(m, abody + 4, abody + acsz, $&streams, 0)
                     }
                     ap = abody + acsz
                     if (ap & 1) == 1 { ap += 1 }
@@ -1522,6 +1523,11 @@ pub fn write_avi(m &mmap.Mapping, streams &[]media.StreamInfo, out_path string) 
         $annexb_scratch := ffi.null()
         if v_is_nal {
             annexb_scratch = ffi.malloc(v_max_sz * 2 + param_sets.len + 64)
+            if ffi.is_null(annexb_scratch) {
+                close_avi_writer($&aw)
+                close_file_quiet($&fout)
+                >> errors.new("avi mux: out of memory")
+            }
         }
         while vi < vn || ai < an {
             $take_v := false

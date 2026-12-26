@@ -8,6 +8,7 @@
 #strconv
 #strings
 media #"github.com/xulang-org/xum/core/media"
+platform #"github.com/xulang-org/xum/core/platform"
 detect #"github.com/xulang-org/xum/format/detect"
 mp4 #"github.com/xulang-org/xum/format/mp4"
 wav #"github.com/xulang-org/xum/format/wav"
@@ -344,7 +345,32 @@ fn cubic_true_peak_4x(pcm &[]f32, n int, ch int, i int, ci int, ceil_guard f64) 
     << cubic_true_peak_4x_fast(y0, y1, y2, y3, ceil_guard)
 }
 
+fn next_pow2_lim(v int) int {
+    $p := 1
+    while p < v { p = p << 1 }
+    << p
+}
+
+fn lim_frame_peak(pcm &[]f32, n int, ch int, i int, ceil_guard f64) f64 {
+    if ch == 2 {
+        tp0 := cubic_true_peak_4x(pcm, n, 2, i, 0, ceil_guard)
+        tp1 := cubic_true_peak_4x(pcm, n, 2, i, 1, ceil_guard)
+        if tp1 > tp0 { << tp1 }
+        << tp0
+    }
+    if ch == 1 {
+        << cubic_true_peak_4x(pcm, n, 1, i, 0, ceil_guard)
+    }
+    $mp := 0.0
+    for ci in 0:ch {
+        tp := cubic_true_peak_4x(pcm, n, ch, i, ci, ceil_guard)
+        if tp > mp { mp = tp }
+    }
+    << mp
+}
+
 // Lookahead brickwall true-peak limiter guaranteeing <= ceiling_lin across 4x inter-sample peaks!
+// Single-pass O(N) time, O(lookahead) (~16 KB) circular ring memory regardless of audio duration.
 // Returns maximum gain reduction applied in dB (positive number, e.g. 6.2 dB).
 pub fn apply_true_peak_limiter(pcm $&[]f32, sr int, ch int, ceiling_dbtp f64) f64 {
     if sr <= 0 || ch <= 0 || pcm.len == 0 { << 0.0 }
@@ -358,115 +384,81 @@ pub fn apply_true_peak_limiter(pcm $&[]f32, sr int, ch int, ceiling_dbtp f64) f6
     if lookahead < 8 { lookahead = 8 }
     if lookahead > 512 { lookahead = 512 }
 
-    // Step 1: Compute per-frame linked stereo 4x true-peak envelope
-    $peaks := []f64{}
-    peaks.resize_zero(n)
-    if ch == 2 {
-        if n <= 4 {
-            for i in 0:n {
-                tp0 := cubic_true_peak_4x(pcm, n, 2, i, 0, ceil_guard)
-                tp1 := cubic_true_peak_4x(pcm, n, 2, i, 1, ceil_guard)
-                if tp1 > tp0 { peaks[i] = tp1 } else { peaks[i] = tp0 }
-            }
-        } else {
-            tp0_0 := cubic_true_peak_4x(pcm, n, 2, 0, 0, ceil_guard)
-            tp1_0 := cubic_true_peak_4x(pcm, n, 2, 0, 1, ceil_guard)
-            if tp1_0 > tp0_0 { peaks[0] = tp1_0 } else { peaks[0] = tp0_0 }
-
-            $l0 := f64(pcm[0]) $l1 := f64(pcm[2]) $l2 := f64(pcm[4])
-            $r0 := f64(pcm[1]) $r1 := f64(pcm[3]) $r2 := f64(pcm[5])
-            $i := 1
-            while i < n - 2 {
-                l3 := f64(pcm[(i + 2) * 2])
-                r3 := f64(pcm[(i + 2) * 2 + 1])
-                tpl := cubic_true_peak_4x_fast(l0, l1, l2, l3, ceil_guard)
-                tpr := cubic_true_peak_4x_fast(r0, r1, r2, r3, ceil_guard)
-                if tpr > tpl { peaks[i] = tpr } else { peaks[i] = tpl }
-                l0 = l1 l1 = l2 l2 = l3
-                r0 = r1 r1 = r2 r2 = r3
-                i += 1
-            }
-            for j in (n - 2):n {
-                tp0 := cubic_true_peak_4x(pcm, n, 2, j, 0, ceil_guard)
-                tp1 := cubic_true_peak_4x(pcm, n, 2, j, 1, ceil_guard)
-                if tp1 > tp0 { peaks[j] = tp1 } else { peaks[j] = tp0 }
-            }
-        }
-    } else if ch == 1 {
-        if n <= 4 {
-            for i in 0:n {
-                peaks[i] = cubic_true_peak_4x(pcm, n, 1, i, 0, ceil_guard)
-            }
-        } else {
-            peaks[0] = cubic_true_peak_4x(pcm, n, 1, 0, 0, ceil_guard)
-            $y0 := f64(pcm[0]) $y1 := f64(pcm[1]) $y2 := f64(pcm[2])
-            $i := 1
-            while i < n - 2 {
-                y3 := f64(pcm[i + 2])
-                peaks[i] = cubic_true_peak_4x_fast(y0, y1, y2, y3, ceil_guard)
-                y0 = y1 y1 = y2 y2 = y3
-                i += 1
-            }
-            peaks[n - 2] = cubic_true_peak_4x(pcm, n, 1, n - 2, 0, ceil_guard)
-            peaks[n - 1] = cubic_true_peak_4x(pcm, n, 1, n - 1, 0, ceil_guard)
-        }
-    } else {
-        for i in 0:n {
-            $mp := 0.0
-            for ci in 0:ch {
-                tp := cubic_true_peak_4x(pcm, n, ch, i, ci, ceil_guard)
-                if tp > mp { mp = tp }
-            }
-            peaks[i] = mp
-        }
-    }
-
-    // Step 2: Sliding-window forward peak lookahead (O(N) monotonic deque via index head/tail)
-    $dq := []int{}
-    dq.resize_zero(n)
-    $win_pk := []f64{}
-    win_pk.resize_zero(n)
+    // Power-of-two circular ring storing recent peaks & monotonic max-deque frame indices
+    ring_cap := next_pow2_lim(lookahead + 4)
+    ring_mask := ring_cap - 1
+    $pk_ring := []f64{}
+    pk_ring.resize_zero(ring_cap)
+    $dq_idx := []int{}
+    dq_idx.resize_zero(ring_cap)
     $dq_head := 0
     $dq_tail := 0
-    // Look ahead [i .. min(n-1, i + lookahead)] by scanning backward from n-1 -> 0
-    $k := n - 1
-    while k >= 0 {
-        cur := peaks[k]
-        while dq_tail > dq_head {
-            last_i := dq_tail - 1
-            if peaks[dq[last_i]] > cur { <- }
-            dq_tail -= 1
-        }
-        dq[dq_tail] = k
-        dq_tail += 1
-        while dq_tail > dq_head && dq[dq_head] > k + lookahead {
-            dq_head += 1
-        }
-        win_pk[k] = peaks[dq[dq_head]]
-        k -= 1
-    }
 
-    // Step 3: Smooth gain curve (instant attack into lookahead, 60ms release) + final hard safety clamp
+    // Smooth gain curve (instant attack into lookahead, 60ms release) + final hard safety clamp
     rel_coeff := math.exp(-1.0 / (0.060 * f64(sr)))
     atk_coeff := math.exp(-1.0 / (0.0012 * f64(sr)))
     $gain := 1.0
     $min_gain := 1.0
-    for i in 0:n {
-        pk := win_pk[i]
+
+    $l0 := 0.0 $l1 := 0.0 $l2 := 0.0
+    $r0 := 0.0 $r1 := 0.0 $r2 := 0.0
+    $y0 := 0.0 $y1 := 0.0 $y2 := 0.0
+    if ch == 2 && n > 4 {
+        l0 = f64(pcm[0]) l1 = f64(pcm[2]) l2 = f64(pcm[4])
+        r0 = f64(pcm[1]) r1 = f64(pcm[3]) r2 = f64(pcm[5])
+    } else if ch == 1 && n > 4 {
+        y0 = f64(pcm[0]) y1 = f64(pcm[1]) y2 = f64(pcm[2])
+    }
+
+    total_steps := n + lookahead
+    for step in 0:total_steps {
+        if step < n {
+            $cur_pk := 0.0
+            if ch == 2 && n > 4 && step >= 1 && step < n - 2 {
+                l3 := f64(pcm[(step + 2) * 2])
+                r3 := f64(pcm[(step + 2) * 2 + 1])
+                tpl := cubic_true_peak_4x_fast(l0, l1, l2, l3, ceil_guard)
+                tpr := cubic_true_peak_4x_fast(r0, r1, r2, r3, ceil_guard)
+                if tpr > tpl { cur_pk = tpr } else { cur_pk = tpl }
+                l0 = l1 l1 = l2 l2 = l3
+                r0 = r1 r1 = r2 r2 = r3
+            } else if ch == 1 && n > 4 && step >= 1 && step < n - 2 {
+                y3 := f64(pcm[step + 2])
+                cur_pk = cubic_true_peak_4x_fast(y0, y1, y2, y3, ceil_guard)
+                y0 = y1 y1 = y2 y2 = y3
+            } else {
+                cur_pk = lim_frame_peak(pcm, n, ch, step, ceil_guard)
+            }
+            pk_ring[step & ring_mask] = cur_pk
+            while dq_tail > dq_head {
+                last_slot := (dq_tail - 1) & ring_mask
+                if pk_ring[dq_idx[last_slot] & ring_mask] > cur_pk { <- }
+                dq_tail -= 1
+            }
+            dq_idx[dq_tail & ring_mask] = step
+            dq_tail += 1
+        }
+        out_i := step - lookahead
+        if out_i < 0 { -> }
+        while dq_tail > dq_head && dq_idx[dq_head & ring_mask] < out_i {
+            dq_head += 1
+        }
+        pk := pk_ring[dq_idx[dq_head & ring_mask] & ring_mask]
+        cur_frame_pk := pk_ring[out_i & ring_mask]
         $req := 1.0
         if pk > ceil_lin { req = ceil_lin / pk }
         if req < gain {
             gain = atk_coeff * gain + (1.0 - atk_coeff) * req
-            if req < gain && peaks[i] * gain > ceil_lin {
+            if req < gain && cur_frame_pk * gain > ceil_lin {
                 // Guarantee instantaneous sample protection
-                gain = ceil_lin / peaks[i]
+                gain = ceil_lin / cur_frame_pk
             }
         } else {
             gain = rel_coeff * gain + (1.0 - rel_coeff) * req
         }
         if gain < min_gain { min_gain = gain }
         if ch == 2 {
-            idx_s := i * 2
+            idx_s := out_i * 2
             $v0 := f64(pcm[idx_s]) * gain
             if v0 > ceil_lin { v0 = ceil_lin }
             if v0 < -ceil_lin { v0 = -ceil_lin }
@@ -477,7 +469,7 @@ pub fn apply_true_peak_limiter(pcm $&[]f32, sr int, ch int, ceiling_dbtp f64) f6
             pcm[idx_s + 1] = f32(v1)
         } else {
             for ci in 0:ch {
-                idx_s := i * ch + ci
+                idx_s := out_i * ch + ci
                 $v := f64(pcm[idx_s]) * gain
                 if v > ceil_lin { v = ceil_lin }
                 if v < -ceil_lin { v = -ceil_lin }
@@ -644,7 +636,7 @@ pub fn run_master(opts &MasterOptions) MasterReport {
         }
     }
 
-    adat_path := opts.output_path + ".xum_msta_" + strconv.itoa(os.getpid()) + ".tmp"
+    adat_path := platform.unique_temp_path(platform.dir_of(&opts.output_path), ".xum_msta", ".tmp")
     if ac.len == 0 || ac == "wav" { ac = "aac" }
     $abr := opts.abitrate_kbps
     if abr <= 0 { abr = 192 }

@@ -1,5 +1,6 @@
 @"github.com/xulang-org/xum/cli/help"
 
+#io
 #strconv
 rational #"github.com/xulang-org/xum/core/rational"
 color #"github.com/xulang-org/xum/core/color"
@@ -9,132 +10,225 @@ fps #"github.com/xulang-org/xum/graph/fps"
 master #"github.com/xulang-org/xum/dsp/master"
 cfmt #"github.com/xulang-org/xum/cli/fmt"
 
-pub fn print_probe_json(info &media.ContainerInfo, show_boxes bool, pkt_limit int) {
-    $j := "{\n"
-    j = j + "  \"path\": " + cfmt.json_escape(&info.path) + ",\n"
-    j = j + "  \"format\": " + cfmt.json_escape(&info.format_name) + ",\n"
-    j = j + "  \"major_brand\": " + cfmt.json_escape(&info.major_brand) + ",\n"
-    j = j + "  \"file_size\": " + strconv.itoa(info.file_size) + ",\n"
-    j = j + "  \"duration_ms\": " + strconv.itoa(info.duration_ms) + ",\n"
-    j = j + "  \"bitrate_bps\": " + strconv.itoa(info.bitrate_bps) + ",\n"
-    j = j + "  \"faststart\": " + cfmt.bool_str(info.is_faststart) + ",\n"
-    j = j + "  \"fragmented\": " + cfmt.bool_str(info.is_fragmented) + ",\n"
-    j = j + "  \"streams\": [\n"
+pub 
+fn print_probe_json(info &media.ContainerInfo, show_boxes bool, pkt_limit int) {
+    $j := io.buffer()
+    _ := j.write_str("{\n")
+    _ := j.write_str("  \"path\": ")
+    _ := j.write_str(cfmt.json_escape(&info.path))
+    _ := j.write_str(",\n")
+    _ := j.write_str("  \"format\": ")
+    _ := j.write_str(cfmt.json_escape(&info.format_name))
+    _ := j.write_str(",\n")
+    _ := j.write_str("  \"major_brand\": ")
+    _ := j.write_str(cfmt.json_escape(&info.major_brand))
+    _ := j.write_str(",\n")
+    _ := j.write_str("  \"file_size\": ")
+    _ := j.write_str(strconv.itoa(info.file_size))
+    _ := j.write_str(",\n")
+    _ := j.write_str("  \"duration_ms\": ")
+    _ := j.write_str(strconv.itoa(info.duration_ms))
+    _ := j.write_str(",\n")
+    _ := j.write_str("  \"bitrate_bps\": ")
+    _ := j.write_str(strconv.itoa(info.bitrate_bps))
+    _ := j.write_str(",\n")
+    _ := j.write_str("  \"faststart\": ")
+    _ := j.write_str(cfmt.bool_str(info.is_faststart))
+    _ := j.write_str(",\n")
+    _ := j.write_str("  \"fragmented\": ")
+    _ := j.write_str(cfmt.bool_str(info.is_fragmented))
+    _ := j.write_str(",\n")
+    _ := j.write_str("  \"streams\": [\n")
     for i in 0:info.streams.len {
         s := &info.streams[i]
         cname := media.codec_name(s.codec)
         kname := media.track_kind_name(s.kind)
         tb_txt := s.timebase.text()
-        j = j + "    {\n"
-        j = j + "      \"id\": " + strconv.itoa(s.id) + ",\n"
-        j = j + "      \"kind\": " + cfmt.json_escape(&kname) + ",\n"
-        j = j + "      \"codec\": " + cfmt.json_escape(&cname) + ",\n"
-        j = j + "      \"codec_tag\": " + cfmt.json_escape(&s.codec_tag) + ",\n"
-        j = j + "      \"profile\": " + cfmt.json_escape(&s.profile) + ",\n"
-        j = j + "      \"level\": " + cfmt.json_escape(&s.level) + ",\n"
-        j = j + "      \"timebase\": " + cfmt.json_escape(&tb_txt) + ",\n"
-        j = j + "      \"duration_ms\": " + strconv.itoa(s.duration_ms) + ",\n"
-        j = j + "      \"bitrate_bps\": " + strconv.itoa(s.bitrate_bps) + ",\n"
-        j = j + "      \"samples\": " + strconv.itoa(s.sample_count) + ",\n"
-        j = j + "      \"keyframes\": " + strconv.itoa(s.keyframe_count) + ",\n"
-        j = j + "      \"language\": " + cfmt.json_escape(&s.language)
+        _ := j.write_str("    {\n")
+        _ := j.write_str("      \"id\": ")
+        _ := j.write_str(strconv.itoa(s.id))
+        _ := j.write_str(",\n")
+        _ := j.write_str("      \"kind\": ")
+        _ := j.write_str(cfmt.json_escape(&kname))
+        _ := j.write_str(",\n")
+        _ := j.write_str("      \"codec\": ")
+        _ := j.write_str(cfmt.json_escape(&cname))
+        _ := j.write_str(",\n")
+        _ := j.write_str("      \"codec_tag\": ")
+        _ := j.write_str(cfmt.json_escape(&s.codec_tag))
+        _ := j.write_str(",\n")
+        _ := j.write_str("      \"profile\": ")
+        _ := j.write_str(cfmt.json_escape(&s.profile))
+        _ := j.write_str(",\n")
+        _ := j.write_str("      \"level\": ")
+        _ := j.write_str(cfmt.json_escape(&s.level))
+        _ := j.write_str(",\n")
+        _ := j.write_str("      \"timebase\": ")
+        _ := j.write_str(cfmt.json_escape(&tb_txt))
+        _ := j.write_str(",\n")
+        _ := j.write_str("      \"duration_ms\": ")
+        _ := j.write_str(strconv.itoa(s.duration_ms))
+        _ := j.write_str(",\n")
+        _ := j.write_str("      \"bitrate_bps\": ")
+        _ := j.write_str(strconv.itoa(s.bitrate_bps))
+        _ := j.write_str(",\n")
+        _ := j.write_str("      \"samples\": ")
+        _ := j.write_str(strconv.itoa(s.sample_count))
+        _ := j.write_str(",\n")
+        _ := j.write_str("      \"keyframes\": ")
+        _ := j.write_str(strconv.itoa(s.keyframe_count))
+        _ := j.write_str(",\n")
+        _ := j.write_str("      \"language\": ")
+        _ := j.write_str(cfmt.json_escape(&s.language))
         if s.kind == media.TRACK_VIDEO {
             hdr_lbl := s.color.hdr_label()
             pri := color.primaries_name(s.color.primaries)
             trc := color.transfer_name(s.color.transfer)
             mat := color.matrix_name(s.color.matrix)
             rng := s.color.range_name()
-            j = j + ",\n"
-            j = j + "      \"width\": " + strconv.itoa(s.width) + ",\n"
-            j = j + "      \"height\": " + strconv.itoa(s.height) + ",\n"
-            j = j + "      \"fps\": " + cfmt.format_f2(s.fps.to_f64()) + ",\n"
-            j = j + "      \"vfr\": " + cfmt.bool_str(s.is_vfr) + ",\n"
-            j = j + "      \"bframes\": " + cfmt.bool_str(s.has_bframes) + ",\n"
-            j = j + "      \"gop_min\": " + strconv.itoa(s.gop_min) + ",\n"
-            j = j + "      \"gop_max\": " + strconv.itoa(s.gop_max) + ",\n"
-            j = j + "      \"gop_avg\": " + cfmt.format_f2(s.gop_avg) + ",\n"
-            j = j + "      \"color\": {\"bit_depth\": " + strconv.itoa(s.color.bit_depth) +
-                ", \"chroma\": " + cfmt.json_escape(&s.color.chroma_subsampling) +
-                ", \"hdr\": " + cfmt.json_escape(&hdr_lbl) +
-                ", \"primaries\": " + cfmt.json_escape(&pri) +
-                ", \"transfer\": " + cfmt.json_escape(&trc) +
-                ", \"matrix\": " + cfmt.json_escape(&mat) +
-                ", \"range\": " + cfmt.json_escape(&rng) +
-                ", \"max_cll\": " + strconv.itoa(s.color.max_cll) +
-                ", \"max_fall\": " + strconv.itoa(s.color.max_fall) + "}"
+            _ := j.write_str(",\n")
+            _ := j.write_str("      \"width\": ")
+            _ := j.write_str(strconv.itoa(s.width))
+            _ := j.write_str(",\n")
+            _ := j.write_str("      \"height\": ")
+            _ := j.write_str(strconv.itoa(s.height))
+            _ := j.write_str(",\n")
+            _ := j.write_str("      \"fps\": ")
+            _ := j.write_str(cfmt.format_f2(s.fps.to_f64()))
+            _ := j.write_str(",\n")
+            _ := j.write_str("      \"vfr\": ")
+            _ := j.write_str(cfmt.bool_str(s.is_vfr))
+            _ := j.write_str(",\n")
+            _ := j.write_str("      \"bframes\": ")
+            _ := j.write_str(cfmt.bool_str(s.has_bframes))
+            _ := j.write_str(",\n")
+            _ := j.write_str("      \"gop_min\": ")
+            _ := j.write_str(strconv.itoa(s.gop_min))
+            _ := j.write_str(",\n")
+            _ := j.write_str("      \"gop_max\": ")
+            _ := j.write_str(strconv.itoa(s.gop_max))
+            _ := j.write_str(",\n")
+            _ := j.write_str("      \"gop_avg\": ")
+            _ := j.write_str(cfmt.format_f2(s.gop_avg))
+            _ := j.write_str(",\n")
+            _ := j.write_str("      \"color\": {\"bit_depth\": ")
+            _ := j.write_str(strconv.itoa(s.color.bit_depth))
+            _ := j.write_str(", \"chroma\": ")
+            _ := j.write_str(cfmt.json_escape(&s.color.chroma_subsampling))
+            _ := j.write_str(", \"hdr\": ")
+            _ := j.write_str(cfmt.json_escape(&hdr_lbl))
+            _ := j.write_str(", \"primaries\": ")
+            _ := j.write_str(cfmt.json_escape(&pri))
+            _ := j.write_str(", \"transfer\": ")
+            _ := j.write_str(cfmt.json_escape(&trc))
+            _ := j.write_str(", \"matrix\": ")
+            _ := j.write_str(cfmt.json_escape(&mat))
+            _ := j.write_str(", \"range\": ")
+            _ := j.write_str(cfmt.json_escape(&rng))
+            _ := j.write_str(", \"max_cll\": ")
+            _ := j.write_str(strconv.itoa(s.color.max_cll))
+            _ := j.write_str(", \"max_fall\": ")
+            _ := j.write_str(strconv.itoa(s.color.max_fall))
+            _ := j.write_str("}")
         } else if s.kind == media.TRACK_AUDIO {
-            j = j + ",\n"
-            j = j + "      \"sample_rate\": " + strconv.itoa(s.sample_rate) + ",\n"
-            j = j + "      \"channels\": " + strconv.itoa(s.channels) + ",\n"
-            j = j + "      \"bits_per_sample\": " + strconv.itoa(s.bits_per_sample)
+            _ := j.write_str(",\n")
+            _ := j.write_str("      \"sample_rate\": ")
+            _ := j.write_str(strconv.itoa(s.sample_rate))
+            _ := j.write_str(",\n")
+            _ := j.write_str("      \"channels\": ")
+            _ := j.write_str(strconv.itoa(s.channels))
+            _ := j.write_str(",\n")
+            _ := j.write_str("      \"bits_per_sample\": ")
+            _ := j.write_str(strconv.itoa(s.bits_per_sample))
         }
         if pkt_limit > 0 {
             $lim := pkt_limit
             if lim > s.samples.len { lim = s.samples.len }
-            j = j + ",\n      \"packets_preview\": ["
+            _ := j.write_str(",\n      \"packets_preview\": [")
             for pi in 0:lim {
                 ent := s.samples[pi]
-                if pi > 0 { j = j + ", " }
-                j = j + "{\"idx\":" + strconv.itoa(pi) +
-                    ",\"off\":" + strconv.itoa(ent.offset) +
-                    ",\"size\":" + strconv.itoa(ent.size) +
-                    ",\"pts\":" + strconv.itoa(ent.pts) +
-                    ",\"dts\":" + strconv.itoa(ent.dts) +
-                    ",\"dur\":" + strconv.itoa(ent.duration) +
-                    ",\"key\":" + cfmt.bool_str(ent.is_key) + "}"
+                if pi > 0  { _ := j.write_str(", ") }
+                _ := j.write_str("{\"idx\":")
+                _ := j.write_str(strconv.itoa(pi))
+                _ := j.write_str(",\"off\":")
+                _ := j.write_str(strconv.itoa(ent.offset))
+                _ := j.write_str(",\"size\":")
+                _ := j.write_str(strconv.itoa(ent.size))
+                _ := j.write_str(",\"pts\":")
+                _ := j.write_str(strconv.itoa(ent.pts))
+                _ := j.write_str(",\"dts\":")
+                _ := j.write_str(strconv.itoa(ent.dts))
+                _ := j.write_str(",\"dur\":")
+                _ := j.write_str(strconv.itoa(ent.duration))
+                _ := j.write_str(",\"key\":")
+                _ := j.write_str(cfmt.bool_str(ent.is_key))
+                _ := j.write_str("}")
             }
-            j = j + "]"
+            _ := j.write_str("]")
         }
-        j = j + "\n    }"
-        if i + 1 < info.streams.len { j = j + "," }
-        j = j + "\n"
+        _ := j.write_str("\n    }")
+        if i + 1 < info.streams.len  { _ := j.write_str(",") }
+        _ := j.write_str("\n")
     }
-    j = j + "  ],\n"
-    j = j + "  \"tags\": {"
+    _ := j.write_str("  ],\n  \"tags\": {")
     for i in 0:info.tags.len {
         t := &info.tags[i]
-        if i > 0 { j = j + ", " }
-        j = j + cfmt.json_escape(&t.key) + ": " + cfmt.json_escape(&t.value)
+        if i > 0  { _ := j.write_str(", ") }
+        _ := j.write_str(cfmt.json_escape(&t.key))
+        _ := j.write_str(": ")
+        _ := j.write_str(cfmt.json_escape(&t.value))
     }
-    j = j + "},\n"
-    j = j + "  \"chapters\": ["
+    _ := j.write_str("},\n  \"chapters\": [")
     for i in 0:info.chapters.len {
         ch := &info.chapters[i]
-        if i > 0 { j = j + ", " }
-        j = j + "{\"start_ms\": " + strconv.itoa(ch.start_ms) + ", \"title\": " + cfmt.json_escape(&ch.title) + "}"
+        if i > 0  { _ := j.write_str(", ") }
+        _ := j.write_str("{\"start_ms\": ")
+        _ := j.write_str(strconv.itoa(ch.start_ms))
+        _ := j.write_str(", \"title\": ")
+        _ := j.write_str(cfmt.json_escape(&ch.title))
+        _ := j.write_str("}")
     }
-    j = j + "],\n"
-    j = j + "  \"cover\": {\"present\": " + cfmt.bool_str(info.cover_size > 0) +
-        ", \"format\": " + cfmt.json_escape(&info.cover_format) +
-        ", \"size_bytes\": " + strconv.itoa(info.cover_size) + "},\n"
-    j = j + "  \"diagnostics\": [\n"
+    _ := j.write_str("],\n")
+    _ := j.write_str("  \"cover\": {\"present\": ")
+    _ := j.write_str(cfmt.bool_str(info.cover_size > 0))
+    _ := j.write_str(", \"format\": ")
+    _ := j.write_str(cfmt.json_escape(&info.cover_format))
+    _ := j.write_str(", \"size_bytes\": ")
+    _ := j.write_str(strconv.itoa(info.cover_size))
+    _ := j.write_str("},\n")
+    _ := j.write_str("  \"diagnostics\": [\n")
     for i in 0:info.diagnostics.len {
         d := &info.diagnostics[i]
-        j = j + "    {\"severity\": " + cfmt.json_escape(&d.severity) +
-            ", \"code\": " + cfmt.json_escape(&d.code) +
-            ", \"message\": " + cfmt.json_escape(&d.message) + "}"
-        if i + 1 < info.diagnostics.len { j = j + "," }
-        j = j + "\n"
+        _ := j.write_str("    {\"severity\": ")
+        _ := j.write_str(cfmt.json_escape(&d.severity))
+        _ := j.write_str(", \"code\": ")
+        _ := j.write_str(cfmt.json_escape(&d.code))
+        _ := j.write_str(", \"message\": ")
+        _ := j.write_str(cfmt.json_escape(&d.message))
+        _ := j.write_str("}")
+        if i + 1 < info.diagnostics.len  { _ := j.write_str(",") }
+        _ := j.write_str("\n")
     }
-    j = j + "  ]"
+    _ := j.write_str("  ]")
     if show_boxes {
-        j = j + ",\n  \"boxes\": [\n"
+        _ := j.write_str(",\n  \"boxes\": [\n")
         for i in 0:info.box_tree.len {
             b := &info.box_tree[i]
-            j = j + "    " + cfmt.json_escape(b)
-            if i + 1 < info.box_tree.len { j = j + "," }
-            j = j + "\n"
+            _ := j.write_str("    ")
+            _ := j.write_str(cfmt.json_escape(b))
+            if i + 1 < info.box_tree.len  { _ := j.write_str(",") }
+            _ := j.write_str("\n")
         }
-        j = j + "  ]\n"
+        _ := j.write_str("  ]\n")
     } else {
-        j = j + "\n"
+        _ := j.write_str("\n")
     }
-    j = j + "}"
-    println(j)
+    _ := j.write_str("}")
+    println(j.bytes())
 }
 
-
-pub fn print_probe_human(info &media.ContainerInfo, show_boxes bool, pkt_limit int, use_color bool) {
+pub 
+fn print_probe_human(info &media.ContainerInfo, show_boxes bool, pkt_limit int, use_color bool) {
     $c_bold := ""
     $c_cyan := ""
     $c_green := ""
@@ -264,7 +358,8 @@ pub fn print_probe_human(info &media.ContainerInfo, show_boxes bool, pkt_limit i
 }
 
 
-pub fn print_usage(version string) {
+pub 
+fn print_usage(version string) {
     println("xum " + version + " — Next-generation GPU-First M:N Multi-Core Media Engine in Xu")
     println("")
     println("Usage:")
@@ -818,7 +913,8 @@ fn command_examples(cmd string) string {
     << examples_ai_agent(cmd + "")
 }
 
-pub fn print_command_help(version string, cmd string) int {
+pub 
+fn print_command_help(version string, cmd string) int {
     line := command_help_line(cmd + "")
     if line.len == 0 {
         eprintln("xum help: unknown command '" + cmd + "'")

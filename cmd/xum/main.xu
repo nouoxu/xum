@@ -65,14 +65,14 @@ fn parse_transcode_args(args &[]string, require_output bool) ParsedCliSpec {
         if a == "--pipeline" && scan + 1 < args.len {
             xun_path = args[scan + 1] + ""
             <-
-        } else if !strings.has_prefix(&a, "-") {
+        } else if (a == "-o" || a == "--output") && scan + 1 < args.len {
+            scan += 1
+        } else if !strings.has_prefix(&a, "-") && xun_path.len == 0 {
             low := strings.to_lower(&a)
             if strings.has_suffix(&low, ".xun") {
                 xun_path = a + ""
                 <-
             }
-            // Skip flag values for next check
-            <-
         }
         scan += 1
     }
@@ -745,7 +745,7 @@ fn cmd_pull(args &[]string) int {
         $ts_dst := out_p + ""
         $need_remux := false
         if !out_is_ts {
-            ts_dst = platform.join_path(platform.temp_dir(), "xum_pull_ts_" + strconv.itoa(os.getpid()) + ".ts")
+            ts_dst = platform.unique_temp_path(platform.temp_dir(), "xum_pull_ts", ".ts")
             need_remux = true
         }
         $rx_bytes := 0
@@ -867,7 +867,7 @@ fn cmd_push(args &[]string) int {
         $ts_src := in_p + ""
         $rm_ts := false
         if !in_is_ts {
-            ts_src = platform.join_path(platform.temp_dir(), "xum_push_ts_" + strconv.itoa(os.getpid()) + ".ts")
+            ts_src = platform.unique_temp_path(platform.temp_dir(), "xum_push_ts", ".ts")
             rm_ts = true
             ro := detect.RemuxOptions{
                 input_path: in_p + "",
@@ -911,7 +911,7 @@ fn cmd_push(args &[]string) int {
         $mp4_src := in_p + ""
         $rm_mp4 := false
         if !in_is_mp4 {
-            mp4_src = platform.join_path(platform.temp_dir(), "xum_push_mp4_" + strconv.itoa(os.getpid()) + ".mp4")
+            mp4_src = platform.unique_temp_path(platform.temp_dir(), "xum_push_mp4", ".mp4")
             rm_mp4 = true
             ro := detect.RemuxOptions{
                 input_path: in_p + "",
@@ -1547,6 +1547,9 @@ fn cmd_serve(args &[]string) int {
         } else if (a == "--port" || a == "-p") && i + 1 < args.len {
             i += 1
             addr = "127.0.0.1:" + args[i]
+        } else if strings.has_prefix(&a, "-") {
+            eprintln("xum serve: unknown flag " + a)
+            << 2
         }
         i += 1
     }
@@ -2078,6 +2081,9 @@ fn cmd_live(args &[]string) int {
             loop_on = true
         } else if a == "--verbose" || a == "-v" {
             verbose = true
+        } else if strings.has_prefix(&a, "-") {
+            eprintln("xum live: unknown flag " + a)
+            << 2
         }
         i += 1
     }

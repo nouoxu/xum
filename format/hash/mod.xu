@@ -400,7 +400,7 @@ pub fn hash_media_file(path string) HashReport {
     }
     if parallel_file {
         file_hex = <-file_done
-        if actual_procs > 1 { pool.stop_scheduler() }
+        if actual_procs > 1 && platform.should_manage_cli_scheduler() { pool.stop_scheduler() }
     }
     close_m_hs($&m)
 

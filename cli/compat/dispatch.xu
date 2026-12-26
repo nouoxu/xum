@@ -1,6 +1,7 @@
 @"github.com/xulang-org/xum/cli/compat"
 
 #errors
+#io
 #ffi
 #math
 #os
@@ -426,16 +427,11 @@ fn needs_fc_dag_or_mixed(plan &FfPlan) bool {
     << false
 }
 
-pub fn format_xum_equivalent(plan &FfPlan) string {
-    if needs_fc_dag_or_mixed(plan) {
-        << format_fc_dag_equivalent(plan)
-    }
-    m := plan.mode + ""
-    in0 := plan.spec.input_path + ""
-    out := plan.output_path + ""
-    $in1 := ""
-    if plan.inputs.len > 1 { in1 = plan.inputs[1].path + "" }
-
+fn format_xum_equiv_g1(plan &FfPlan, m_in &string, in0_in &string, in1_in &string, out_in &string) string {
+    m := *m_in + ""
+    in0 := *in0_in + ""
+    in1 := *in1_in + ""
+    out := *out_in + ""
     if m == "capture" {
         if plan.list_devices {
             << "xum --ffmpeg -f " + plan.capture_fmt + " -list_devices true -i \"\""
@@ -471,7 +467,6 @@ pub fn format_xum_equivalent(plan &FfPlan) string {
     if m == "acrossfade" {
         << "xum --ffmpeg -i " + in0 + " -i " + in1 + " -filter_complex acrossfade=d=" + cfmt.format_f2(plan.acrossfade_sec) + " " + out
     }
-
     if m == "mix" {
         << "xum mix " + in0 + " --bgm " + in1 + " -o " + out
     }
@@ -497,6 +492,14 @@ pub fn format_xum_equivalent(plan &FfPlan) string {
         if plan.inputs.len > 1 { << "xum tag " + in0 + " --sub " + in1 + " -o " + out }
         << "xum tag " + in0 + " -o " + out
     }
+    << ""
+}
+
+fn format_xum_equiv_g2(plan &FfPlan, m_in &string, in0_in &string, in1_in &string, out_in &string) string {
+    m := *m_in + ""
+    in0 := *in0_in + ""
+    in1 := *in1_in + ""
+    out := *out_in + ""
     if m == "extract" {
         << "xum extract " + in0 + " -o " + out
     }
@@ -546,6 +549,14 @@ pub fn format_xum_equivalent(plan &FfPlan) string {
     if m == "spectrogram" { << "xum spectrogram " + in0 + " -o " + out }
     if m == "waveform" { << "xum waveform " + in0 + " -o " + out }
     if m == "master" { << "xum master " + in0 + " -o " + out + " --preset streaming --lufs -14 --ceiling -1.0" }
+    << ""
+}
+
+fn format_xum_equiv_g3(plan &FfPlan, m_in &string, in0_in &string, in1_in &string, out_in &string) string {
+    m := *m_in + ""
+    in0 := *in0_in + ""
+    in1 := *in1_in + ""
+    out := *out_in + ""
     if m == "split" {
         $d := "."
         $px := "part"
@@ -597,52 +608,110 @@ pub fn format_xum_equivalent(plan &FfPlan) string {
         if plan.inputs.len > 0 && plan.inputs[0].t_ms > 0 { cmd = cmd + " --duration " + strconv.itoa(plan.inputs[0].t_ms / 1000) }
         << cmd
     }
+    << ""
+}
 
-    // Default `run`
-    $cmd := "xum run " + in0 + " -o " + out + " --vcodec " + plan.spec.vcodec
+fn format_xum_equiv_run(plan &FfPlan, in0_in &string, out_in &string) string {
+    $cmd := io.buffer()
+    _ := cmd.write_str("xum run ")
+    _ := cmd.write_str(*in0_in + "")
+    _ := cmd.write_str(" -o ")
+    _ := cmd.write_str(*out_in + "")
+    _ := cmd.write_str(" --vcodec ")
+    _ := cmd.write_str(plan.spec.vcodec + "")
     if plan.spec.has_crop {
-        cmd = cmd + " --crop " + strconv.itoa(plan.spec.crop_x) + ":" + strconv.itoa(plan.spec.crop_y) + ":" + strconv.itoa(plan.spec.crop_w) + ":" + strconv.itoa(plan.spec.crop_h)
+        _ := cmd.write_str(" --crop ")
+        _ := cmd.write_str(strconv.itoa(plan.spec.crop_x))
+        _ := cmd.write_str(":")
+        _ := cmd.write_str(strconv.itoa(plan.spec.crop_y))
+        _ := cmd.write_str(":")
+        _ := cmd.write_str(strconv.itoa(plan.spec.crop_w))
+        _ := cmd.write_str(":")
+        _ := cmd.write_str(strconv.itoa(plan.spec.crop_h))
     }
     if plan.spec.dst_width != 0 || plan.spec.dst_height != 0 {
-        cmd = cmd + " --resize " + strconv.itoa(plan.spec.dst_width) + "x" + strconv.itoa(plan.spec.dst_height)
+        _ := cmd.write_str(" --resize ")
+        _ := cmd.write_str(strconv.itoa(plan.spec.dst_width))
+        _ := cmd.write_str("x")
+        _ := cmd.write_str(strconv.itoa(plan.spec.dst_height))
     }
     if plan.spec.scale_filter != ir.SCALE_BILINEAR {
-        cmd = cmd + " --scale-filter " + ir.scale_filter_name(plan.spec.scale_filter)
+        _ := cmd.write_str(" --scale-filter ")
+        _ := cmd.write_str(ir.scale_filter_name(plan.spec.scale_filter))
     }
-    if plan.spec.bitrate_kbps > 0 { cmd = cmd + " --bitrate " + strconv.itoa(plan.spec.bitrate_kbps) + "k" }
+    if plan.spec.bitrate_kbps > 0 {
+        _ := cmd.write_str(" --bitrate ")
+        _ := cmd.write_str(strconv.itoa(plan.spec.bitrate_kbps))
+        _ := cmd.write_str("k")
+    }
     if plan.spec.vcodec == "av1" {
-        cmd = cmd + " --preset " + strconv.itoa(plan.spec.av1_preset) + " --crf " + strconv.itoa(plan.spec.crf) + " --jobs auto"
+        _ := cmd.write_str(" --preset ")
+        _ := cmd.write_str(strconv.itoa(plan.spec.av1_preset))
+        _ := cmd.write_str(" --crf ")
+        _ := cmd.write_str(strconv.itoa(plan.spec.crf))
+        _ := cmd.write_str(" --jobs auto")
     }
-    if plan.spec.lut_path.len > 0 { cmd = cmd + " --lut " + plan.spec.lut_path }
-    if plan.spec.subtitle_path.len > 0 { cmd = cmd + " --burn-sub " + plan.spec.subtitle_path }
-    if plan.spec.rotate_deg != 0 { cmd = cmd + " --rotate " + strconv.itoa(plan.spec.rotate_deg) }
-    if plan.spec.flip_h { cmd = cmd + " --flip-h" }
-    if plan.spec.flip_v { cmd = cmd + " --flip-v" }
-    if plan.spec.exposure > 0.001 || plan.spec.exposure < -0.001 { cmd = cmd + " --exposure " + cfmt.format_f2(plan.spec.exposure) }
-    if plan.spec.contrast != 1.0 { cmd = cmd + " --contrast " + cfmt.format_f2(plan.spec.contrast) }
-    if plan.spec.saturation != 1.0 { cmd = cmd + " --saturation " + cfmt.format_f2(plan.spec.saturation) }
-    if plan.spec.gamma != 1.0 { cmd = cmd + " --gamma " + cfmt.format_f2(plan.spec.gamma) }
-    if plan.spec.blur > 0.01 { cmd = cmd + " --blur " + cfmt.format_f2(plan.spec.blur) }
-    if plan.spec.denoise > 0.005 { cmd = cmd + " --denoise " + cfmt.format_f2(plan.spec.denoise) }
-    if plan.spec.grain > 0.005 { cmd = cmd + " --grain " + cfmt.format_f2(plan.spec.grain) }
-    if plan.spec.wb_temp > 0.005 || plan.spec.wb_temp < -0.005 { cmd = cmd + " --temp " + cfmt.format_f2(plan.spec.wb_temp) }
-    if plan.spec.burn_timecode { cmd = cmd + " --timecode" }
-    if plan.spec.redact_spec.len > 0 { cmd = cmd + " --redact " + plan.spec.redact_spec }
-    if plan.spec.sharpen > 0.001 { cmd = cmd + " --sharpen " + cfmt.format_f2(plan.spec.sharpen) }
-    if plan.spec.vignette > 0.001 { cmd = cmd + " --vignette " + cfmt.format_f2(plan.spec.vignette) }
+    if plan.spec.lut_path.len > 0 { _ := cmd.write_str(" --lut ") _ := cmd.write_str(plan.spec.lut_path + "") }
+    if plan.spec.subtitle_path.len > 0 { _ := cmd.write_str(" --burn-sub ") _ := cmd.write_str(plan.spec.subtitle_path + "") }
+    if plan.spec.rotate_deg != 0 { _ := cmd.write_str(" --rotate ") _ := cmd.write_str(strconv.itoa(plan.spec.rotate_deg)) }
+    if plan.spec.flip_h { _ := cmd.write_str(" --flip-h") }
+    if plan.spec.flip_v { _ := cmd.write_str(" --flip-v") }
+    if plan.spec.exposure > 0.001 || plan.spec.exposure < -0.001 { _ := cmd.write_str(" --exposure ") _ := cmd.write_str(cfmt.format_f2(plan.spec.exposure)) }
+    if plan.spec.contrast != 1.0 { _ := cmd.write_str(" --contrast ") _ := cmd.write_str(cfmt.format_f2(plan.spec.contrast)) }
+    if plan.spec.saturation != 1.0 { _ := cmd.write_str(" --saturation ") _ := cmd.write_str(cfmt.format_f2(plan.spec.saturation)) }
+    if plan.spec.gamma != 1.0 { _ := cmd.write_str(" --gamma ") _ := cmd.write_str(cfmt.format_f2(plan.spec.gamma)) }
+    if plan.spec.blur > 0.01 { _ := cmd.write_str(" --blur ") _ := cmd.write_str(cfmt.format_f2(plan.spec.blur)) }
+    if plan.spec.denoise > 0.005 { _ := cmd.write_str(" --denoise ") _ := cmd.write_str(cfmt.format_f2(plan.spec.denoise)) }
+    if plan.spec.grain > 0.005 { _ := cmd.write_str(" --grain ") _ := cmd.write_str(cfmt.format_f2(plan.spec.grain)) }
+    if plan.spec.wb_temp > 0.005 || plan.spec.wb_temp < -0.005 { _ := cmd.write_str(" --temp ") _ := cmd.write_str(cfmt.format_f2(plan.spec.wb_temp)) }
+    if plan.spec.burn_timecode { _ := cmd.write_str(" --timecode") }
+    if plan.spec.redact_spec.len > 0 { _ := cmd.write_str(" --redact ") _ := cmd.write_str(plan.spec.redact_spec + "") }
+    if plan.spec.sharpen > 0.001 { _ := cmd.write_str(" --sharpen ") _ := cmd.write_str(cfmt.format_f2(plan.spec.sharpen)) }
+    if plan.spec.vignette > 0.001 { _ := cmd.write_str(" --vignette ") _ := cmd.write_str(cfmt.format_f2(plan.spec.vignette)) }
     if plan.spec.acodec == "opus" || plan.spec.acodec == "aac" {
-        cmd = cmd + " --acodec " + plan.spec.acodec + " --abitrate " + strconv.itoa(plan.spec.abitrate_kbps) + "k"
+        _ := cmd.write_str(" --acodec ")
+        _ := cmd.write_str(plan.spec.acodec + "")
+        _ := cmd.write_str(" --abitrate ")
+        _ := cmd.write_str(strconv.itoa(plan.spec.abitrate_kbps))
+        _ := cmd.write_str("k")
     }
     if plan.spec.reframe_mode == ir.REFRAME_PAD {
-        cmd = cmd + " --pad " + strconv.itoa(plan.spec.dst_width) + "x" + strconv.itoa(plan.spec.dst_height)
+        _ := cmd.write_str(" --pad ")
+        _ := cmd.write_str(strconv.itoa(plan.spec.dst_width))
+        _ := cmd.write_str("x")
+        _ := cmd.write_str(strconv.itoa(plan.spec.dst_height))
     } else if plan.spec.reframe_mode == ir.REFRAME_BLUR {
-        cmd = cmd + " --reframe " + strconv.itoa(plan.spec.dst_width) + "x" + strconv.itoa(plan.spec.dst_height) + " --bg-blur"
+        _ := cmd.write_str(" --reframe ")
+        _ := cmd.write_str(strconv.itoa(plan.spec.dst_width))
+        _ := cmd.write_str("x")
+        _ := cmd.write_str(strconv.itoa(plan.spec.dst_height))
+        _ := cmd.write_str(" --bg-blur")
     }
     if plan.spec.loudnorm_lufs < 0.0 {
-        cmd = cmd + " --loudnorm " + cfmt.format_f2(plan.spec.loudnorm_lufs)
+        _ := cmd.write_str(" --loudnorm ")
+        _ := cmd.write_str(cfmt.format_f2(plan.spec.loudnorm_lufs))
     }
-    if !plan.spec.copy_audio { cmd = cmd + " --no-audio" }
-    << cmd
+    if !plan.spec.copy_audio { _ := cmd.write_str(" --no-audio") }
+    << cmd.bytes()
+}
+
+pub fn format_xum_equivalent(plan &FfPlan) string {
+    if needs_fc_dag_or_mixed(plan) {
+        << format_fc_dag_equivalent(plan)
+    }
+    m := plan.mode + ""
+    in0 := plan.spec.input_path + ""
+    out := plan.output_path + ""
+    $in1 := ""
+    if plan.inputs.len > 1 { in1 = plan.inputs[1].path + "" }
+
+    fe_r1 := format_xum_equiv_g1(plan, &m, &in0, &in1, &out)
+    if fe_r1.len > 0 { << fe_r1 }
+    fe_r2 := format_xum_equiv_g2(plan, &m, &in0, &in1, &out)
+    if fe_r2.len > 0 { << fe_r2 }
+    fe_r3 := format_xum_equiv_g3(plan, &m, &in0, &in1, &out)
+    if fe_r3.len > 0 { << fe_r3 }
+    << format_xum_equiv_run(plan, &in0, &out)
 }
 
 pub fn format_explain_json(plan &FfPlan) string {
@@ -1441,8 +1510,7 @@ pub fn compat_tmp_path(tag string, salt &string, suffix string) string {
     for i in 0:salt.len {
         h = ((h ^ (salt[i] & 255)) * 16777619) & 0x7FFFFFFF
     }
-    << platform.join_path(platform.temp_dir(),
-        tag + strconv.itoa(os.getpid()) + "_" + strconv.itoa(h) + "_" + strconv.itoa(now_ns() & 0x7FFFFFFF) + suffix)
+    << platform.unique_temp_path(platform.temp_dir(), tag + strconv.itoa(h), suffix)
 }
 
 fn prepare_ts_for_push(plan $&FfPlan, in0 &string, tmp_ts string) int {
@@ -4382,53 +4450,38 @@ fn pre_render_dyn_expr_if_needed(plan $&FfPlan, in0 &string, out &string, tmp_ou
     << tmp_p
 }
 
-fn execute_leaf_plan(plan $&FfPlan) int {
-    m := plan.mode + ""
-    if plan.is_null_out && !is_null_pass_through_mode(&m) {
-        $null_ext := ".mp4"
-        if plan.is_audio_only || plan.no_video { null_ext = ".wav" }
-        else if plan.is_rawvideo_out { null_ext = ".raw" }
-        else if plan.is_y4m_out { null_ext = ".y4m" }
-        tmp_null := platform.join_path(platform.temp_dir(), "xum_null_" + strconv.itoa(os.getpid()) + null_ext)
-        orig_out := plan.output_path + ""
-        orig_sout := plan.spec.output_path + ""
-        orig_fmt := plan.output_format + ""
-        orig_sfmt := plan.spec.output_format + ""
-        orig_null := plan.is_null_out
-        orig_sp := plan.stdout_pipe
-        plan.is_null_out = false
-        plan.stdout_pipe = false
-        plan.output_path = tmp_null + ""
-        plan.spec.output_path = tmp_null + ""
-        plan.output_format = ""
-        plan.spec.output_format = ""
-        rc_n := execute_leaf_plan(plan) >>> (err) {
-            plan.output_path = orig_out + ""
-            plan.spec.output_path = orig_sout + ""
-            plan.output_format = orig_fmt + ""
-            plan.spec.output_format = orig_sfmt + ""
-            plan.is_null_out = orig_null
-            plan.stdout_pipe = orig_sp
-            rm_all_q(tmp_null + "")
-            >> err
-        }
-        plan.output_path = orig_out + ""
-        plan.spec.output_path = orig_sout + ""
-        plan.output_format = orig_fmt + ""
-        plan.spec.output_format = orig_sfmt + ""
-        plan.is_null_out = orig_null
-        plan.stdout_pipe = orig_sp
-        rm_all_q(tmp_null + "")
-        << rc_n
-    }
-    $in0 := ""
-    if plan.inputs.len > 0 { in0 = plan.inputs[0].path + "" }
-    out := plan.output_path + ""
 
+fn is_dispatch_leaf_a(m &string) bool {
+    v := *m + ""
+    << v == "hash_out" || v == "ffmetadata_out" || v == "loudnorm_measure" || v == "trim_silence" ||
+       v == "remux" || v == "trim" || v == "compose" || v == "grid" || v == "concat" || v == "mux"
+}
+
+fn is_dispatch_leaf_b(m &string) bool {
+    v := *m + ""
+    << v == "tag" || v == "extract" || v == "gif" || v == "speed" || v == "pitch" ||
+       v == "reverse" || v == "stabilize" || v == "fps" || v == "animate" || v == "loop" ||
+       v == "split" || v == "generate"
+}
+
+fn is_dispatch_leaf_c(m &string) bool {
+    v := *m + ""
+    << v == "enhance" || v == "spatial" || v == "master" || v == "spectrogram" || v == "waveform" ||
+       v == "scopes" || v == "filmstrip" || v == "frames" || v == "hls" || v == "dash" ||
+       v == "acrossfade" || v == "mix" || v == "tracks" || v == "quality" || v == "scenes" || v == "audio_dsp"
+}
+
+fn is_dispatch_leaf_d(m &string) bool {
+    v := *m + ""
+    << v == "cropdetect" || v == "anomalies" || v == "showinfo" || v == "ashowinfo" || v == "loudness" ||
+       v == "volumedetect" || v == "astats" || v == "silence" || v == "visualizer" || v == "imgfx" ||
+       v == "push" || v == "webp" || v == "apng" || v == "avif" || v == "blend2" || v == "idet" || v == "signalstats"
+}
+
+fn dispatch_leaf_a_1(plan $&FfPlan, m string, in0 string, out string) int {
     if m == "hash_out" {
         << execute_hash_muxer(plan) >>>
     }
-
     if m == "ffmetadata_out" {
         $info := detect.probe_file(in0 + "") >>>
         if plan.strip_metadata { info.tags = []media.TagEntry{} }
@@ -4467,11 +4520,9 @@ fn execute_leaf_plan(plan $&FfPlan) int {
                    strconv.itoa(info.chapters.len) + " chapters (" + strconv.itoa(body.len) + " B) -> " + out)
         << 0
     }
-
     if m == "loudnorm_measure" {
         << execute_loudnorm_measure(plan, in0) >>>
     }
-
     if m == "trim_silence" {
         low_in := strings.to_lower(&in0)
         low_out := strings.to_lower(&out)
@@ -4542,7 +4593,10 @@ fn execute_leaf_plan(plan $&FfPlan) int {
             "s, removed=" + strconv.itoa(rep.silent_spans_removed) + " spans -> " + out)
         << 0
     }
+    << 0
+}
 
+fn dispatch_leaf_a_2(plan $&FfPlan, m string, in0 string, out string) int {
     if m == "remux" {
         has_meta_in := (plan.map_metadata_idx >= 1 || plan.map_chapters_idx >= 1 || (plan.inputs.len > 1 && is_meta_input_idx(plan, 1)))
         if has_meta_in && !plan.no_video && plan.inputs.len >= 2 {
@@ -4687,7 +4741,6 @@ fn execute_leaf_plan(plan $&FfPlan) int {
             "  (" + strconv.itoa(rep.output_bytes) + " B, faststart=true)")
         << 0
     }
-
     if m == "trim" {
         $to := trim.default_trim_options()
         to.input_path = in0
@@ -4708,7 +4761,6 @@ fn execute_leaf_plan(plan $&FfPlan) int {
             strconv.itoa(rep.output_bytes) + " B) -> " + rep.output_path)
         << 0
     }
-
     if m == "compose" {
         $pre_dir := ""
         $in_a := in0 + ""
@@ -4793,7 +4845,6 @@ fn execute_leaf_plan(plan $&FfPlan) int {
             "f @ " + cfmt.format_f2(rep.fps) + " fps -> " + out)
         << 0
     }
-
     if m == "grid" {
         $pre_dir := ""
         $in_paths := []string{}
@@ -4868,7 +4919,10 @@ fn execute_leaf_plan(plan $&FfPlan) int {
         compat_log(plan, "xum --ffmpeg [grid]: " + strconv.itoa(rep.frames_encoded) + "f -> " + out)
         << 0
     }
+    << 0
+}
 
+fn dispatch_leaf_a_3(plan $&FfPlan, m string, in0 string, out string) int {
     if m == "concat" {
         $cat_tmps := []string{}
         paths := materialize_concat_paths(plan, &in0, &out, $&cat_tmps) >>>
@@ -4915,7 +4969,6 @@ fn execute_leaf_plan(plan $&FfPlan) int {
             strconv.itoa(rem_rep.output_bytes) + " B) -> " + out)
         << 0
     }
-
     if m == "mux" {
         $mo := mux.default_mux_options()
         mo.video_path = in0
@@ -4955,11 +5008,26 @@ fn execute_leaf_plan(plan $&FfPlan) int {
             strconv.itoa(rem_rep.output_bytes) + " B) -> " + out)
         << 0
     }
+    << 0
+}
 
+fn dispatch_leaf_a(plan $&FfPlan, m string, in0 string, out string) int {
+    if (m == "hash_out") || (m == "ffmetadata_out") || (m == "loudnorm_measure") || (m == "trim_silence") {
+        << dispatch_leaf_a_1(plan, m, in0, out) >>>
+    }
+    if (m == "remux") || (m == "trim") || (m == "compose") || (m == "grid") {
+        << dispatch_leaf_a_2(plan, m, in0, out) >>>
+    }
+    if (m == "concat") || (m == "mux") {
+        << dispatch_leaf_a_3(plan, m, in0, out) >>>
+    }
+    << 0
+}
+
+fn dispatch_leaf_b_1(plan $&FfPlan, m string, in0 string, out string) int {
     if m == "tag" {
         << execute_tag_with_meta_inputs(plan, in0, out) >>>
     }
-
     if m == "extract" {
         low_ex_out := strings.to_lower(&out)
         ex_fmt_l := strings.to_lower(&plan.output_format)
@@ -5015,7 +5083,6 @@ fn execute_leaf_plan(plan $&FfPlan) int {
         compat_log(plan, "xum --ffmpeg [extract]: " + rep.detail + " (" + strconv.itoa(rep.output_bytes) + " B) -> " + rep.output_path)
         << 0
     }
-
     if m == "gif" {
         $go := gif.default_gif_options()
         go.input_path = in0
@@ -5041,7 +5108,6 @@ fn execute_leaf_plan(plan $&FfPlan) int {
             strconv.itoa(rep.output_bytes) + " B) -> " + rep.output_path)
         << 0
     }
-
     if m == "speed" {
         low_out := strings.to_lower(&out)
         if plan.no_video || has_audio_ext(&low_out) {
@@ -5096,7 +5162,10 @@ fn execute_leaf_plan(plan $&FfPlan) int {
         compat_log(plan, "xum --ffmpeg [speed+post]: rate=" + cfmt.format_f2(rep.rate) + "x -> " + out)
         << 0
     }
+    << 0
+}
 
+fn dispatch_leaf_b_2(plan $&FfPlan, m string, in0 string, out string) int {
     if m == "pitch" {
         $fx_in := in0 + ""
         $tmp_fx_in := ""
@@ -5146,7 +5215,6 @@ fn execute_leaf_plan(plan $&FfPlan) int {
         compat_log(plan, "xum --ffmpeg [pitch]: semitones=" + cfmt.format_f2(rep.semitones) + " -> " + out)
         << 0
     }
-
     if m == "reverse" {
         low_in_r := strings.to_lower(&in0)
         low_out_r := strings.to_lower(&out)
@@ -5210,7 +5278,6 @@ fn execute_leaf_plan(plan $&FfPlan) int {
         compat_log(plan, "xum --ffmpeg [reverse+post]: " + strconv.itoa(rep.frames_encoded) + "f @ " + cfmt.format_f2(rep.fps) + " fps -> " + out)
         << 0
     }
-
     if m == "stabilize" {
         $st_in := in0 + ""
         $tmp_st_in := ""
@@ -5253,7 +5320,6 @@ fn execute_leaf_plan(plan $&FfPlan) int {
             cfmt.format_f2(rep.shake_reduction_pct) + "% jitter) -> " + out)
         << 0
     }
-
     if m == "fps" {
         $fp_in := in0 + ""
         $tmp_fp_in := ""
@@ -5296,7 +5362,10 @@ fn execute_leaf_plan(plan $&FfPlan) int {
             "f @ " + strconv.itoa(rep.dst_fps) + " fps -> " + out)
         << 0
     }
+    << 0
+}
 
+fn dispatch_leaf_b_3(plan $&FfPlan, m string, in0 string, out string) int {
     if m == "animate" {
         if has_image_ext(&in0) {
             << execute_image_zoompan(plan) >>>
@@ -5342,7 +5411,6 @@ fn execute_leaf_plan(plan $&FfPlan) int {
         compat_log(plan, "xum --ffmpeg [animate+post]: " + strconv.itoa(rep.frames_encoded) + "f -> " + out)
         << 0
     }
-
     if m == "loop" {
         $lo := loop.default_loop_options()
         lo.input_path = in0
@@ -5373,7 +5441,6 @@ fn execute_leaf_plan(plan $&FfPlan) int {
         compat_log(plan, "xum --ffmpeg [loop+post]: loops=" + strconv.itoa(rep.loops) + " -> " + out)
         << 0
     }
-
     if m == "split" {
         $sp_in := in0 + ""
         $tmp_sp_in := ""
@@ -5415,7 +5482,6 @@ fn execute_leaf_plan(plan $&FfPlan) int {
         compat_log(plan, "xum --ffmpeg [split]: " + strconv.itoa(rep.clips_created) + " clips -> " + rep.out_dir)
         << 0
     }
-
     if m == "generate" {
         $go := generate.default_generate_options()
         $lav_v := plan.lavfi_video + ""
@@ -5532,7 +5598,23 @@ fn execute_leaf_plan(plan $&FfPlan) int {
             strconv.itoa(rep.height) + " -> " + rep.output_path)
         << 0
     }
+    << 0
+}
 
+fn dispatch_leaf_b(plan $&FfPlan, m string, in0 string, out string) int {
+    if (m == "tag") || (m == "extract") || (m == "gif") || (m == "speed") {
+        << dispatch_leaf_b_1(plan, m, in0, out) >>>
+    }
+    if (m == "pitch") || (m == "reverse") || (m == "stabilize") || (m == "fps") {
+        << dispatch_leaf_b_2(plan, m, in0, out) >>>
+    }
+    if (m == "animate") || (m == "loop") || (m == "split") || (m == "generate") {
+        << dispatch_leaf_b_3(plan, m, in0, out) >>>
+    }
+    << 0
+}
+
+fn dispatch_leaf_c_1(plan $&FfPlan, m string, in0 string, out string) int {
     if m == "enhance" {
         $fx_in := in0 + ""
         $tmp_fx_in := ""
@@ -5566,7 +5648,6 @@ fn execute_leaf_plan(plan $&FfPlan) int {
         compat_log(plan, "xum --ffmpeg [enhance]: " + cfmt.format_f2(rep.noise_reduction_db) + " dB NR -> " + out)
         << 0
     }
-
     if m == "spatial" {
         $fx_in := in0 + ""
         $tmp_fx_in := ""
@@ -5601,7 +5682,6 @@ fn execute_leaf_plan(plan $&FfPlan) int {
         compat_log(plan, "xum --ffmpeg [spatial]: width=" + cfmt.format_f2(rep.width) + " -> " + out)
         << 0
     }
-
     if m == "master" {
         $fx_in := in0 + ""
         $tmp_fx_in := ""
@@ -5635,7 +5715,6 @@ fn execute_leaf_plan(plan $&FfPlan) int {
         compat_log(plan, "xum --ffmpeg [master]: " + cfmt.format_f2(rep.output_lufs) + " LUFS -> " + out)
         << 0
     }
-
     if m == "spectrogram" {
         $w := 1280
         $h := 512
@@ -5645,7 +5724,10 @@ fn execute_leaf_plan(plan $&FfPlan) int {
         compat_log(plan, "xum --ffmpeg [spectrogram]: " + strconv.itoa(rep.width) + "x" + strconv.itoa(rep.height) + " -> " + rep.output_path)
         << 0
     }
+    << 0
+}
 
+fn dispatch_leaf_c_2(plan $&FfPlan, m string, in0 string, out string) int {
     if m == "waveform" {
         $w := 1280
         $h := 360
@@ -5655,7 +5737,6 @@ fn execute_leaf_plan(plan $&FfPlan) int {
         compat_log(plan, "xum --ffmpeg [waveform]: " + strconv.itoa(rep.width) + "x" + strconv.itoa(rep.height) + " -> " + rep.output_path)
         << 0
     }
-
     if m == "scopes" {
         $so := visual.default_scopes_options()
         so.input_path = in0
@@ -5667,7 +5748,6 @@ fn execute_leaf_plan(plan $&FfPlan) int {
         compat_log(plan, "xum --ffmpeg [scopes]: avg_luma_ire=" + cfmt.format_f2(rep.avg_luma_ire) + " -> " + rep.output_path)
         << 0
     }
-
     if m == "filmstrip" {
         $fo := visual.default_filmstrip_options()
         fo.input_path = in0
@@ -5678,7 +5758,6 @@ fn execute_leaf_plan(plan $&FfPlan) int {
         compat_log(plan, "xum --ffmpeg [filmstrip]: " + strconv.itoa(rep.frames_sampled) + " frames -> " + rep.output_path)
         << 0
     }
-
     if m == "frames" {
         if plan_has_pixel_vf(plan) {
             << execute_dyn_expr_video(plan) >>>
@@ -5773,7 +5852,10 @@ fn execute_leaf_plan(plan $&FfPlan) int {
         compat_log(plan, "xum --ffmpeg [frames]: " + strconv.itoa(rep.frames_exported) + " frames -> " + out)
         << 0
     }
+    << 0
+}
 
+fn dispatch_leaf_c_3(plan $&FfPlan, m string, in0 string, out string) int {
     if m == "hls" || m == "dash" {
         $hls_in := in0 + ""
         $tmp_hls_in := ""
@@ -5837,7 +5919,6 @@ fn execute_leaf_plan(plan $&FfPlan) int {
             cfmt.format_f2(rep.total_ms) + " ms -> " + out_dir)
         << 0
     }
-
     if m == "acrossfade" {
         if plan.inputs.len < 2 {
             >> errors.new("xum --ffmpeg [acrossfade]: requires 2 inputs")
@@ -5906,7 +5987,6 @@ fn execute_leaf_plan(plan $&FfPlan) int {
         }
         << write_processed_pcm(plan, &out_pcm, sr, ch, in0, out) >>>
     }
-
     if m == "mix" {
         low_out_m := strings.to_lower(&out)
         want_multi_audio := plan.amix_is_amerge || plan.inputs.len > 2 || plan.amix_inputs > 2 ||
@@ -5951,7 +6031,6 @@ fn execute_leaf_plan(plan $&FfPlan) int {
         compat_log(plan, "xum --ffmpeg [mix]: " + cfmt.format_f2(rep.duration_sec) + "s -> " + out)
         << 0
     }
-
     if m == "tracks" {
         $to := tracks.default_tracks_options()
         to.input_path = in0
@@ -5989,7 +6068,10 @@ fn execute_leaf_plan(plan $&FfPlan) int {
             strconv.itoa(rep.audio_tracks) + " s=" + strconv.itoa(rep.subtitle_tracks) + " -> " + out)
         << 0
     }
+    << 0
+}
 
+fn dispatch_leaf_c_4(plan $&FfPlan, m string, in0 string, out string) int {
     if m == "quality" {
         ref_p := plan.inputs[1].path + ""
         rep := metrics.compare_videos_with_stats(ref_p, in0, 0, 0, plan.quality_stats_file + "", plan.quality_metric + "") >>>
@@ -5997,13 +6079,11 @@ fn execute_leaf_plan(plan $&FfPlan) int {
             cfmt.format_f2(rep.psnr_avg) + " dB, SSIM=" + cfmt.format_f2(rep.ssim_avg))
         << 0
     }
-
     if m == "scenes" {
         rep := metrics.detect_scenes(in0, plan.scene_thresh, 0.5, 0, "") >>>
         compat_log(plan, "xum --ffmpeg [scenes]: " + strconv.itoa(rep.scenes.len) + " scenes across " + strconv.itoa(rep.frames) + " frames")
         << 0
     }
-
     if m == "audio_dsp" {
         low_in_ad := strings.to_lower(&in0)
         low_out_ad := strings.to_lower(&out)
@@ -6051,7 +6131,26 @@ fn execute_leaf_plan(plan $&FfPlan) int {
         }
         << execute_audio_dsp(plan, in0, out) >>>
     }
+    << 0
+}
 
+fn dispatch_leaf_c(plan $&FfPlan, m string, in0 string, out string) int {
+    if (m == "enhance") || (m == "spatial") || (m == "master") || (m == "spectrogram") {
+        << dispatch_leaf_c_1(plan, m, in0, out) >>>
+    }
+    if (m == "waveform") || (m == "scopes") || (m == "filmstrip") || (m == "frames") {
+        << dispatch_leaf_c_2(plan, m, in0, out) >>>
+    }
+    if (m == "hls" || m == "dash") || (m == "acrossfade") || (m == "mix") || (m == "tracks") {
+        << dispatch_leaf_c_3(plan, m, in0, out) >>>
+    }
+    if (m == "quality") || (m == "scenes") || (m == "audio_dsp") {
+        << dispatch_leaf_c_4(plan, m, in0, out) >>>
+    }
+    << 0
+}
+
+fn dispatch_leaf_d(plan $&FfPlan, m string, in0 string, out string) int {
     if m == "cropdetect" {
         rep := metrics.detect_crop(in0, plan.crop_limit, 8) >>>
         compat_log(plan, "xum --ffmpeg [cropdetect]: " + rep.crop_arg + " (active " + strconv.itoa(rep.crop_w) +
@@ -6334,6 +6433,56 @@ fn execute_leaf_plan(plan $&FfPlan) int {
     if m == "blend2" { << execute_blend2_or_alphamerge(plan) >>> }
     if m == "idet" { << execute_idet(plan) >>> }
     if m == "signalstats" { << execute_signalstats(plan) >>> }
+    << 0
+}
+
+fn execute_leaf_plan(plan $&FfPlan) int {
+    m := plan.mode + ""
+    if plan.is_null_out && !is_null_pass_through_mode(&m) {
+        $null_ext := ".mp4"
+        if plan.is_audio_only || plan.no_video { null_ext = ".wav" }
+        else if plan.is_rawvideo_out { null_ext = ".raw" }
+        else if plan.is_y4m_out { null_ext = ".y4m" }
+        tmp_null := platform.unique_temp_path(platform.temp_dir(), "xum_null", null_ext)
+        orig_out := plan.output_path + ""
+        orig_sout := plan.spec.output_path + ""
+        orig_fmt := plan.output_format + ""
+        orig_sfmt := plan.spec.output_format + ""
+        orig_null := plan.is_null_out
+        orig_sp := plan.stdout_pipe
+        plan.is_null_out = false
+        plan.stdout_pipe = false
+        plan.output_path = tmp_null + ""
+        plan.spec.output_path = tmp_null + ""
+        plan.output_format = ""
+        plan.spec.output_format = ""
+        rc_n := execute_leaf_plan(plan) >>> (err) {
+            plan.output_path = orig_out + ""
+            plan.spec.output_path = orig_sout + ""
+            plan.output_format = orig_fmt + ""
+            plan.spec.output_format = orig_sfmt + ""
+            plan.is_null_out = orig_null
+            plan.stdout_pipe = orig_sp
+            rm_all_q(tmp_null + "")
+            >> err
+        }
+        plan.output_path = orig_out + ""
+        plan.spec.output_path = orig_sout + ""
+        plan.output_format = orig_fmt + ""
+        plan.spec.output_format = orig_sfmt + ""
+        plan.is_null_out = orig_null
+        plan.stdout_pipe = orig_sp
+        rm_all_q(tmp_null + "")
+        << rc_n
+    }
+    $in0 := ""
+    if plan.inputs.len > 0 { in0 = plan.inputs[0].path + "" }
+    out := plan.output_path + ""
+
+    if is_dispatch_leaf_a(&m) { << dispatch_leaf_a(plan, m + "", in0 + "", out + "") >>> }
+    if is_dispatch_leaf_b(&m) { << dispatch_leaf_b(plan, m + "", in0 + "", out + "") >>> }
+    if is_dispatch_leaf_c(&m) { << dispatch_leaf_c(plan, m + "", in0 + "", out + "") >>> }
+    if is_dispatch_leaf_d(&m) { << dispatch_leaf_d(plan, m + "", in0 + "", out + "") >>> }
     if m == "dyn_expr" {
         low_dyn_out := strings.to_lower(&out)
         low_dfmt := strings.to_lower(&plan.output_format)
@@ -7291,7 +7440,7 @@ fn execute_compat_inner(plan $&FfPlan) int {
         r := <-done
         if !r.ok && first_err.len == 0 { first_err = r.err_msg + "" }
     }
-    if procs > 1 { pool.stop_scheduler() }
+    if procs > 1 && platform.should_manage_cli_scheduler() { pool.stop_scheduler() }
     if first_err.len > 0 { >> errors.new(first_err) }
     << 0
 }

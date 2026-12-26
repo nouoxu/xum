@@ -9,4 +9,5 @@ bench/out_*/
 native/*.dylib
 native/*.so
 native/*.dll
+native/.cache/
 site/dist/

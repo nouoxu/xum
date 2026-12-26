@@ -1,6 +1,7 @@
 @"github.com/xulang-org/xum/format/ogg"
 
 #errors
+#ffi
 #os
 #os/mmap
 #strconv
@@ -14,11 +15,12 @@ platform #"github.com/xulang-org/xum/core/platform"
 // - Muxer: Emits OggS pages with exact Ogg CRC-32 (poly 0x04C11DB7, MSB-first, init 0, no final XOR),
 //   BOS OpusHead/Vorbis ID page, OpusTags/Vorbis comment+setup page, laced media pages, and EOS page.
 
-// Exact Ogg CRC-32 (polynomial 0x04C11DB7, MSB-first, init 0, no final XOR)
-fn ogg_crc32_update(crc_in int, data &[]u8) int {
-    $crc := crc_in & 0xffffffff
-    for i in 0:data.len {
-        crc = crc ^ (int(data[i]) << 24)
+// Exact Ogg CRC-32 LUT (polynomial 0x04C11DB7, MSB-first, init 0, no final XOR)
+fn build_ogg_crc_lut() []int {
+    $lut := []int{}
+    lut.reserve(256)
+    for i in 0:256 {
+        $crc := (i << 24) & 0xffffffff
         for b in 0:8 {
             if (crc & 0x80000000) != 0 {
                 crc = ((crc << 1) ^ 0x04c11db7) & 0xffffffff
@@ -26,6 +28,25 @@ fn ogg_crc32_update(crc_in int, data &[]u8) int {
                 crc = (crc << 1) & 0xffffffff
             }
         }
+        lut.push(crc & 0xffffffff)
+    }
+    << lut
+}
+
+fn ogg_crc32_update_lut(crc_in int, data &[]u8, lut &[]int) int {
+    $crc := crc_in & 0xffffffff
+    for i in 0:data.len {
+        idx := ((crc >> 24) ^ int(data[i])) & 0xff
+        crc = ((crc << 8) ^ lut[idx]) & 0xffffffff
+    }
+    << crc & 0xffffffff
+}
+
+unsafe fn ogg_crc32_update_ptr(crc_in int, ptr c_ptr, n int, lut &[]int) int {
+    $crc := crc_in & 0xffffffff
+    for i in 0:n {
+        idx := ((crc >> 24) ^ int(ffi.read_u8(ptr, i))) & 0xff
+        crc = ((crc << 8) ^ lut[idx]) & 0xffffffff
     }
     << crc & 0xffffffff
 }
@@ -212,6 +233,7 @@ fn parse_impl(m &mmap.Mapping, path string, collect_es bool, es_out_path string)
         $pkt_len := 0
         if cont_active {
             pkt_start = cont_start_off
+            pkt_len = cont_buf.len
         }
 
         for si in 0:nseg {
@@ -538,10 +560,11 @@ fn write_mem_ogg_page(fout &os.File, header_type int, granule int, serial int, s
         }
         segs.push(u8(rem))
     }
+    crc_lut := build_ogg_crc_lut()
     $hdr := build_ogg_header(header_type, granule, serial, seq, &segs)
-    $crc := ogg_crc32_update(0, &hdr)
+    $crc := ogg_crc32_update_lut(0, &hdr, &crc_lut)
     for pi in 0:pkts.len {
-        crc = ogg_crc32_update(crc, &pkts[pi])
+        crc = ogg_crc32_update_lut(crc, &pkts[pi], &crc_lut)
     }
     patch_hdr_crc($&hdr, crc)
     $written := write_all_u8(fout, &hdr) >>>
@@ -620,62 +643,69 @@ pub fn write_ogg(m &mmap.Mapping, streams &[]media.StreamInfo, out_path string) 
     }
     target_tb := rational.make(1, target_rate)
 
+    crc_lut := build_ogg_crc_lut()
+    map_len := m.len()
     $granule := 0
     $n := au.samples.len
     $i := 0
     while i < n {
-        // Handle oversized single packet (> 255 segments = 65025 bytes) across continued pages
+        // Handle oversized single packet (>= 65025 bytes = 255 segments) across continued pages per RFC 3533
         if pkt_seg_count(au.samples[i].size) > 255 {
             ent := au.samples[i]
+            if ent.offset < 0 || ent.size < 0 || ent.offset > map_len - ent.size {
+                close_file_quiet($&fout)
+                >> errors.new("ogg mux: sample offset/size out of bounds")
+            }
             $dur := 960
             if ent.duration > 0 {
                 d := rescale_or(ent.duration, au.timebase, target_tb, 960)
                 if d > 0 { dur = d }
             }
             granule += dur
-            raw := m.read_bytes(ent.offset, ent.size) >>> (err) {
-                close_file_quiet($&fout)
-                >> errors.new(err.msg())
-            }
             $off := 0
             $first_chunk := true
-            while off < raw.len {
-                $take := 255 * 255
-                $is_last_chunk := false
-                if off + take > raw.len {
-                    take = raw.len - off
-                    is_last_chunk = true
-                }
+            $terminated := false
+            while !terminated {
+                rem_bytes := ent.size - off
+                $take := 0
                 $segs := []u8{}
-                $rem := take
-                while rem >= 255 {
-                    segs.push(u8(255))
-                    rem -= 255
-                }
-                if is_last_chunk {
+                if rem_bytes >= 65025 {
+                    take = 65025
+                    for _ in 0:255 { segs.push(u8(255)) }
+                } else {
+                    take = rem_bytes
+                    $rem := take
+                    while rem >= 255 {
+                        segs.push(u8(255))
+                        rem -= 255
+                    }
                     segs.push(u8(rem))
+                    terminated = true
                 }
                 $htype := 0x00
                 if !first_chunk { htype = htype | 0x01 }
                 $pg_gran := -1
-                if is_last_chunk {
+                if terminated {
                     pg_gran = granule
                     if i == n - 1 { htype = htype | 0x04 }
                 }
                 $hdr := build_ogg_header(htype, pg_gran, serial, seq, &segs)
-                $slice := []u8{}
-                slice.reserve(take)
-                for k in off:(off + take) { slice.push(raw[k]) }
-                $crc := ogg_crc32_update(0, &hdr)
-                crc = ogg_crc32_update(crc, &slice)
+                $crc := ogg_crc32_update_lut(0, &hdr, &crc_lut)
+                if take > 0 {
+                    unsafe {
+                        crc = ogg_crc32_update_ptr(crc, ffi.offset(m.raw_ptr(), ent.offset + off), take, &crc_lut)
+                    }
+                }
                 patch_hdr_crc($&hdr, crc)
                 total_written += write_all_u8(&fout, &hdr) >>> (err) {
                     close_file_quiet($&fout)
                     >> errors.new(err.msg())
                 }
-                total_written += write_all_u8(&fout, &slice) >>> (err) {
-                    close_file_quiet($&fout)
-                    >> errors.new(err.msg())
+                if take > 0 {
+                    total_written += platform.write_mmap_to_file(m, &fout, ent.offset + off, take) >>> (err) {
+                        close_file_quiet($&fout)
+                        >> errors.new(err.msg())
+                    }
                 }
                 seq += 1
                 first_chunk = false
@@ -717,15 +747,17 @@ pub fn write_ogg(m &mmap.Mapping, streams &[]media.StreamInfo, out_path string) 
         $htype := 0x00
         if page_end >= n { htype = 0x04 } // EOS on final page
         $hdr := build_ogg_header(htype, granule, serial, seq, &segs)
-        $crc := ogg_crc32_update(0, &hdr)
+        $crc := ogg_crc32_update_lut(0, &hdr, &crc_lut)
         for k in page_start:page_end {
             ent := au.samples[k]
             if ent.size > 0 {
-                pkt := m.read_bytes(ent.offset, ent.size) >>> (err) {
+                if ent.offset < 0 || ent.offset > map_len - ent.size {
                     close_file_quiet($&fout)
-                    >> errors.new(err.msg())
+                    >> errors.new("ogg mux: sample offset/size out of bounds")
                 }
-                crc = ogg_crc32_update(crc, &pkt)
+                unsafe {
+                    crc = ogg_crc32_update_ptr(crc, ffi.offset(m.raw_ptr(), ent.offset), ent.size, &crc_lut)
+                }
             }
         }
         patch_hdr_crc($&hdr, crc)

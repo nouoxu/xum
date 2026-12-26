@@ -42,54 +42,62 @@ typedef struct {
     unsigned long blue_mask;
 } XumXImageHeader;
 
+typedef struct {
+    void *lib;
+    int loaded;
+    void *(*p_open)(const char *);
+    int (*p_close)(void *);
+    int (*p_scr)(void *);
+    unsigned long (*p_root)(void *, int);
+    int (*p_w)(void *, int);
+    int (*p_h)(void *, int);
+    XumXImageHeader *(*p_get)(void *, unsigned long, int, int, unsigned int, unsigned int, unsigned long, int);
+    int (*p_free_img)(XumXImageHeader *);
+} XumX11Api;
+
+static XumX11Api g_x11;
+static xum_once_t g_x11_once = XUM_ONCE_INIT;
+
+static void init_x11_once(void) {
+    void *x11 = dlopen("libX11.so.6", RTLD_LAZY);
+    if (!x11) return;
+    g_x11.lib = x11;
+    g_x11.p_open = (void *(*)(const char *))dlsym(x11, "XOpenDisplay");
+    g_x11.p_close = (int (*)(void *))dlsym(x11, "XCloseDisplay");
+    g_x11.p_scr = (int (*)(void *))dlsym(x11, "XDefaultScreen");
+    g_x11.p_root = (unsigned long (*)(void *, int))dlsym(x11, "XRootWindow");
+    g_x11.p_w = (int (*)(void *, int))dlsym(x11, "XDisplayWidth");
+    g_x11.p_h = (int (*)(void *, int))dlsym(x11, "XDisplayHeight");
+    g_x11.p_get = (XumXImageHeader *(*)(void *, unsigned long, int, int, unsigned int, unsigned int, unsigned long, int))dlsym(x11, "XGetImage");
+    g_x11.p_free_img = (int (*)(XumXImageHeader *))dlsym(x11, "XDestroyImage");
+    if (g_x11.p_open && g_x11.p_close && g_x11.p_scr && g_x11.p_root &&
+        g_x11.p_w && g_x11.p_h && g_x11.p_get && g_x11.p_free_img) {
+        g_x11.loaded = 1;
+    }
+}
+
 static int linux_capture_x11_rgba(const char *display_spec,
                                   int64_t crop_x, int64_t crop_y,
                                   int64_t crop_w, int64_t crop_h,
                                   uint8_t *out_rgba, int64_t dst_w, int64_t dst_h) {
-    void *x11 = dlopen("libX11.so.6", RTLD_LAZY);
-    if (!x11) return -3;
-    typedef void *(*fn_open_disp)(const char *);
-    typedef int (*fn_close_disp)(void *);
-    typedef int (*fn_def_screen)(void *);
-    typedef unsigned long (*fn_root_win)(void *, int);
-    typedef int (*fn_disp_w)(void *, int);
-    typedef int (*fn_disp_h)(void *, int);
-    typedef XumXImageHeader *(*fn_get_img)(void *, unsigned long, int, int, unsigned int, unsigned int, unsigned long, int);
-    typedef int (*fn_destroy_img)(XumXImageHeader *);
-
-    fn_open_disp p_open = (fn_open_disp)dlsym(x11, "XOpenDisplay");
-    fn_close_disp p_close = (fn_close_disp)dlsym(x11, "XCloseDisplay");
-    fn_def_screen p_scr = (fn_def_screen)dlsym(x11, "XDefaultScreen");
-    fn_root_win p_root = (fn_root_win)dlsym(x11, "XRootWindow");
-    fn_disp_w p_w = (fn_disp_w)dlsym(x11, "XDisplayWidth");
-    fn_disp_h p_h = (fn_disp_h)dlsym(x11, "XDisplayHeight");
-    fn_get_img p_get = (fn_get_img)dlsym(x11, "XGetImage");
-    fn_destroy_img p_free_img = (fn_destroy_img)dlsym(x11, "XDestroyImage");
-    if (!p_open || !p_close || !p_scr || !p_root || !p_w || !p_h || !p_get || !p_free_img) {
-        dlclose(x11);
-        return -3;
-    }
+    xum_call_once(&g_x11_once, init_x11_once);
+    if (!g_x11.loaded) return -3;
 
     const char *dname = (display_spec && display_spec[0] == ':') ? display_spec : getenv("DISPLAY");
-    void *dpy = p_open(dname);
-    if (!dpy) {
-        dlclose(x11);
-        return -2;
-    }
-    int scr = p_scr(dpy);
-    unsigned long root = p_root(dpy, scr);
-    int sw = p_w(dpy, scr);
-    int sh = p_h(dpy, scr);
+    void *dpy = g_x11.p_open(dname);
+    if (!dpy) return -2;
+    int scr = g_x11.p_scr(dpy);
+    unsigned long root = g_x11.p_root(dpy, scr);
+    int sw = g_x11.p_w(dpy, scr);
+    int sh = g_x11.p_h(dpy, scr);
     if (sw <= 0 || sh <= 0) {
-        p_close(dpy);
-        dlclose(x11);
+        g_x11.p_close(dpy);
         return -1;
     }
     int64_t sx64 = (crop_x > 0) ? crop_x : 0;
     int64_t sy64 = (crop_y > 0) ? crop_y : 0;
     if (sx64 >= (int64_t)sw || sy64 >= (int64_t)sh) {
-        p_close(dpy);
-        dlclose(x11);
+        g_x11.p_close(dpy);
         return -1;
     }
     int64_t max_w = (int64_t)sw - sx64;
@@ -101,18 +109,16 @@ static int linux_capture_x11_rgba(const char *display_spec,
     int cw = (int)cw64;
     int ch = (int)ch64;
     if (cw <= 0 || ch <= 0) {
-        p_close(dpy);
-        dlclose(x11);
+        g_x11.p_close(dpy);
         return -1;
     }
 
-    XumXImageHeader *img = p_get(dpy, root, sx, sy, (unsigned int)cw, (unsigned int)ch, ~0UL, 2);
+    XumXImageHeader *img = g_x11.p_get(dpy, root, sx, sy, (unsigned int)cw, (unsigned int)ch, ~0UL, 2);
     if (!img || !img->data || img->width <= 0 || img->height <= 0 ||
         img->bytes_per_line <= 0 || img->bits_per_pixel < 24 || (img->bits_per_pixel % 8) != 0 ||
         (int64_t)img->width * (int64_t)(img->bits_per_pixel / 8) > (int64_t)img->bytes_per_line) {
-        if (img) p_free_img(img);
-        p_close(dpy);
-        dlclose(x11);
+        if (img) g_x11.p_free_img(img);
+        g_x11.p_close(dpy);
         return -2;
     }
 
@@ -132,9 +138,8 @@ static int linux_capture_x11_rgba(const char *display_spec,
         }
     }
 
-    p_free_img(img);
-    p_close(dpy);
-    dlclose(x11);
+    g_x11.p_free_img(img);
+    g_x11.p_close(dpy);
     return 0;
 }
 

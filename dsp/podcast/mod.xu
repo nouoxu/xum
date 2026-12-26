@@ -104,8 +104,7 @@ fn resample_to_mono_48k(pcm &[]f32, sr int, ch int) []f64 {
     for oi in 0:n_out {
         $idx := int(f64(oi) * step)
         if idx >= n_in { idx = n_in - 1 }
-        $v := f64(pcm[idx * ch])
-        if ch >= 2 { v = (v + f64(pcm[idx * ch + 1])) * 0.5 }
+        v := loudness.downmix_frame_mono_f64(pcm, idx * ch, ch)
         out.push(v)
     }
     << out

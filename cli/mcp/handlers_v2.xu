@@ -52,6 +52,16 @@ visual #"github.com/xulang-org/xum/preview/visual"
 // MCP v1.x-v2.5 tool handlers (`xum_stabilize` .. `xum_fx_list`).
 
 fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) string {
+    $r := mcp_v2_group_a(id_json + "", tname + "", doc, args_n)
+    if r.len > 0 { << r }
+    r = mcp_v2_group_b(id_json + "", tname + "", doc, args_n)
+    if r.len > 0 { << r }
+    r = mcp_v2_group_c(id_json + "", tname + "", doc, args_n)
+    if r.len > 0 { << r }
+    << mcp_v2_group_d(id_json + "", tname + "", doc, args_n)
+}
+
+fn mcp_v2_group_a_1(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_stabilize" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -67,7 +77,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"shake_reduction_pct\":" + f2(rep.shake_reduction_pct) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_pitch" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -83,7 +92,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_highlights" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -100,7 +108,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"output_duration_sec\":" + f2(rep.output_duration_sec) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_dedup" {
         nd := doc.get(args_n, "dir")
         if nd < 0 { << mcp_err(id_json, -32602, "xum_dedup requires 'dir'") }
@@ -110,7 +117,10 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"matches_count\":" + strconv.itoa(rep.matches.len) + ",\"elapsed_ms\":" + f2(rep.elapsed_ms) + "}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v2_group_a_2(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_redact" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -129,7 +139,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_spatial" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -148,7 +157,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"video_zero_copy\":" + bstr(rep.video_zero_copy) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_generate" {
         no := doc.get(args_n, "output")
         if no < 0 { << mcp_err(id_json, -32602, "xum_generate requires 'output'") }
@@ -167,7 +175,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_bitrate" {
         ni := doc.get(args_n, "input")
         if ni < 0 { << mcp_err(id_json, -32602, "xum_bitrate requires 'input'") }
@@ -185,7 +192,10 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"chart_bytes\":" + strconv.itoa(rep.chart_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v2_group_a_3(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_denoise" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -205,7 +215,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_sub" {
         ni := doc.get(args_n, "input")
         if ni < 0 { << mcp_err(id_json, -32602, "xum_sub requires 'input'") }
@@ -222,7 +231,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"avg_cps\":" + f2(rep.avg_cps) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_scopes" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -239,7 +247,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_grid" {
         ni := doc.get(args_n, "inputs")
         no := doc.get(args_n, "output")
@@ -262,7 +269,20 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"fps\":" + f2(rep.fps) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v2_group_a(id_json string, tname string, doc &json.Doc, args_n int) string {
+    r1 := mcp_v2_group_a_1(id_json + "", tname + "", doc, args_n)
+    if r1.len > 0 { << r1 }
+    r2 := mcp_v2_group_a_2(id_json + "", tname + "", doc, args_n)
+    if r2.len > 0 { << r2 }
+    r3 := mcp_v2_group_a_3(id_json + "", tname + "", doc, args_n)
+    if r3.len > 0 { << r3 }
+    << ""
+}
+
+fn mcp_v2_group_b_1(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_master" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -281,7 +301,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"video_zero_copy\":" + bstr(rep.video_zero_copy) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_lutgen" {
         no := doc.get(args_n, "output")
         if no < 0 { << mcp_err(id_json, -32602, "xum_lutgen requires 'output'") }
@@ -298,7 +317,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_split" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "out_dir")
@@ -314,7 +332,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"clips_created\":" + strconv.itoa(rep.clips_created) + ",\"total_bytes\":" + strconv.itoa(rep.total_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_fix" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -328,7 +345,10 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"fixes_count\":" + strconv.itoa(rep.fixes_applied.len) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v2_group_b_2(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_beats" {
         ni := doc.get(args_n, "input")
         if ni < 0 { << mcp_err(id_json, -32602, "xum_beats requires 'input'") }
@@ -342,7 +362,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"beat_count\":" + strconv.itoa(rep.beat_count) + ",\"downbeat_count\":" + strconv.itoa(rep.downbeat_count) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_loop" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -357,7 +376,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"output_duration_sec\":" + f2(rep.output_duration_sec) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_animate" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -375,7 +393,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_audit" {
         nd := doc.get(args_n, "dir")
         if nd < 0 { << mcp_err(id_json, -32602, "xum_audit requires 'dir'") }
@@ -387,7 +404,10 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"html_bytes\":" + strconv.itoa(rep.html_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v2_group_b_3(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_stems" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "out_dir")
@@ -401,7 +421,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"stems_count\":" + strconv.itoa(rep.stems.len) + ",\"reconstruction_err_db\":" + f2(rep.reconstruction_err_db) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_slate" {
         no := doc.get(args_n, "output")
         if no < 0 { << mcp_err(id_json, -32602, "xum_slate requires 'output'") }
@@ -416,7 +435,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"has_2pop\":" + bstr(rep.has_2pop) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_filmstrip" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -432,7 +450,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_fps" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -449,7 +466,10 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v2_group_b_4(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_key" {
         ni := doc.get(args_n, "input")
         if ni < 0 { << mcp_err(id_json, -32602, "xum_key requires 'input'") }
@@ -463,7 +483,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"correlation\":" + f4(rep.correlation) + ",\"confidence\":" + f2(rep.confidence) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_anomalies" {
         ni := doc.get(args_n, "input")
         if ni < 0 { << mcp_err(id_json, -32602, "xum_anomalies requires 'input'") }
@@ -480,7 +499,22 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"proc_fps\":" + f2(rep.proc_fps) + "}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v2_group_b(id_json string, tname string, doc &json.Doc, args_n int) string {
+    r1 := mcp_v2_group_b_1(id_json + "", tname + "", doc, args_n)
+    if r1.len > 0 { << r1 }
+    r2 := mcp_v2_group_b_2(id_json + "", tname + "", doc, args_n)
+    if r2.len > 0 { << r2 }
+    r3 := mcp_v2_group_b_3(id_json + "", tname + "", doc, args_n)
+    if r3.len > 0 { << r3 }
+    r4 := mcp_v2_group_b_4(id_json + "", tname + "", doc, args_n)
+    if r4.len > 0 { << r4 }
+    << ""
+}
+
+fn mcp_v2_group_c_1(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_visualizer" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -500,7 +534,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_mux" {
         nv := doc.get(args_n, "video")
         no := doc.get(args_n, "output")
@@ -518,7 +551,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_sync" {
         nr := doc.get(args_n, "ref")
         nt := doc.get(args_n, "target")
@@ -534,7 +566,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"aligned_muxed\":" + bstr(rep.aligned_muxed) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_compare" {
         na := doc.get(args_n, "input_a")
         nb := doc.get(args_n, "input_b")
@@ -553,7 +584,10 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"encode_fps\":" + f2(rep.encode_fps) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v2_group_c_2(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_chapterize" {
         ni := doc.get(args_n, "input")
         if ni < 0 { << mcp_err(id_json, -32602, "xum_chapterize requires 'input'") }
@@ -568,7 +602,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"embedded_mp4\":" + bstr(rep.embedded_mp4) + ",\"youtube_text\":" + jesc(&rep.youtube_text) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_inspect" {
         ni := doc.get(args_n, "input")
         if ni < 0 { << mcp_err(id_json, -32602, "xum_inspect requires 'input'") }
@@ -581,7 +614,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"b_frames\":" + strconv.itoa(rep.b_frames) + ",\"overhead_pct\":" + f2(rep.overhead_pct) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_timeline" {
         ne := doc.get(args_n, "edl_json")
         no := doc.get(args_n, "output")
@@ -594,7 +626,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"encode_fps\":" + f2(rep.encode_fps) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_voice" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -611,7 +642,10 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"video_zero_copy\":" + bstr(rep.video_zero_copy) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v2_group_c_3(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_selftest" {
         rep := metrics.run_selftest(cfmt.XUM_VERSION + "")
         j := "{\"version\":" + jesc(&rep.version) + ",\"verdict\":" + jesc(&rep.verdict) +
@@ -619,14 +653,12 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"elapsed_ms\":" + f2(rep.elapsed_ms) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_studio_info" {
         gpu := hw.apple_device_name()
         j := "{\"command\":\"xum studio <dir> --port 8787\",\"gpu\":" + jesc(&gpu) +
             ",\"endpoints\":[\"/\",\"/api/health\",\"/api/files\",\"/api/probe\",\"/api/inspect\",\"/api/bitrate\",\"/api/audio-qc\",\"/api/key\",\"/api/beats\",\"/api/anomalies\"],\"mcp_tools\":72}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_tracks_list" {
         ni := doc.get(args_n, "input")
         if ni < 0 { << mcp_err(id_json, -32602, "xum_tracks_list requires 'input'") }
@@ -646,7 +678,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
         j = j + "]}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_tracks" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -679,7 +710,10 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v2_group_c_4(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_banner" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -700,7 +734,22 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v2_group_c(id_json string, tname string, doc &json.Doc, args_n int) string {
+    r1 := mcp_v2_group_c_1(id_json + "", tname + "", doc, args_n)
+    if r1.len > 0 { << r1 }
+    r2 := mcp_v2_group_c_2(id_json + "", tname + "", doc, args_n)
+    if r2.len > 0 { << r2 }
+    r3 := mcp_v2_group_c_3(id_json + "", tname + "", doc, args_n)
+    if r3.len > 0 { << r3 }
+    r4 := mcp_v2_group_c_4(id_json + "", tname + "", doc, args_n)
+    if r4.len > 0 { << r4 }
+    << ""
+}
+
+fn mcp_v2_group_d_1(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_audio_qc" {
         ni := doc.get(args_n, "input")
         if ni < 0 { << mcp_err(id_json, -32602, "xum_audio_qc requires 'input'") }
@@ -711,7 +760,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"bandwidth_95_hz\":" + f2(rep.bandwidth_95_hz) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_podcast" {
         ni := doc.get(args_n, "inputs")
         no := doc.get(args_n, "output")
@@ -732,7 +780,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_layout" {
         ni := doc.get(args_n, "inputs")
         no := doc.get(args_n, "output")
@@ -753,7 +800,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"encode_fps\":" + f2(rep.encode_fps) + ",\"output_bytes\":" + strconv.itoa(rep.output_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_hash" {
         ni := doc.get(args_n, "input")
         if ni < 0 { << mcp_err(id_json, -32602, "xum_hash requires 'input'") }
@@ -762,7 +808,10 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"streams_count\":" + strconv.itoa(rep.streams.len) + ",\"file_bytes\":" + strconv.itoa(rep.file_bytes) + "}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v2_group_d_2(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_hash_compare" {
         na := doc.get(args_n, "path_a")
         nb := doc.get(args_n, "path_b")
@@ -772,7 +821,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"media_sha256_a\":" + jesc(&rep.media_sha256_a) + ",\"media_sha256_b\":" + jesc(&rep.media_sha256_b) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_sub_merge" {
         np := doc.get(args_n, "primary")
         ns := doc.get(args_n, "secondary")
@@ -789,7 +837,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"wrapped_cues\":" + strconv.itoa(rep.wrapped_cues) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_timelapse" {
         ni := doc.get(args_n, "input")
         no := doc.get(args_n, "output")
@@ -806,7 +853,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"keyframe_fast_used\":" + bstr(rep.keyframe_fast_used) + ",\"encode_fps\":" + f2(rep.encode_fps) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_beatcut" {
         nc := doc.get(args_n, "clips")
         nm := doc.get(args_n, "music")
@@ -828,13 +874,15 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"cuts_count\":" + strconv.itoa(rep.cuts_count) + ",\"frames_encoded\":" + strconv.itoa(rep.frames_encoded) + "}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v2_group_d_3(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_version" {
         gpu := hw.apple_device_name()
         j := "{\"version\":\"" + cfmt.XUM_VERSION + "\",\"gpu\":" + jesc(&gpu) + ",\"cpu_cores\":" + strconv.itoa(pool.cpu_count()) + ",\"mcp_tools\":" + strconv.itoa(mcp_tool_count_full()) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_colormatch" {
         ni := doc.get(args_n, "input")
         nr := doc.get(args_n, "ref")
@@ -852,7 +900,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"zero_copy_pct\":" + f2(rep.zero_copy_pct) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_captions" {
         ni := doc.get(args_n, "input")
         ns := doc.get(args_n, "sub")
@@ -871,7 +918,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"encode_fps\":" + f2(rep.encode_fps) + "}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_stream_check" {
         nt := doc.get(args_n, "target")
         if nt < 0 { << mcp_err(id_json, -32602, "xum_stream_check requires 'target'") }
@@ -886,7 +932,10 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"throughput_mbps\":" + f2(rep.throughput_mbps) + ",\"errors_count\":" + strconv.itoa(rep.errors.len) + "}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v2_group_d_4(id_json string, tname string, doc &json.Doc, args_n int) string {
     if tname == "xum_capabilities" {
         gpu := hw.apple_device_name()
         j := "{\"version\":\"" + cfmt.XUM_VERSION + "\",\"mcp_tools\":" + strconv.itoa(mcp_tool_count_full()) + ",\"mcp_core_profile\":true,\"cross_platform\":true,\"supported_os\":[\"macos\",\"linux\",\"windows\"],\"ane_vision\":true,\"sound_ai\":true,\"coreml_ane\":true,\"transcribe\":true,\"gpu\":" + jesc(&gpu) +
@@ -899,7 +948,6 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
             ",\"audio_codecs\":[\"aac-lc\",\"opus\",\"pcm\"]}"
         << mcp_ok_text(id_json, &j)
     }
-
     if tname == "xum_fx_list" {
         names := codegen.list_fx_names()
         presets := codegen.list_fx_presets()
@@ -916,6 +964,17 @@ fn mcp_handle_v2_tool(id_json string, tname string, doc &json.Doc, args_n int) s
         j = j + "],\"gpu_transitions\":[\"xfade\",\"wipe\",\"iris\",\"zoom\",\"glitch-cut\",\"spin\",\"burn\"]}"
         << mcp_ok_text(id_json, &j)
     }
+    << ""
+}
 
+fn mcp_v2_group_d(id_json string, tname string, doc &json.Doc, args_n int) string {
+    r1 := mcp_v2_group_d_1(id_json + "", tname + "", doc, args_n)
+    if r1.len > 0 { << r1 }
+    r2 := mcp_v2_group_d_2(id_json + "", tname + "", doc, args_n)
+    if r2.len > 0 { << r2 }
+    r3 := mcp_v2_group_d_3(id_json + "", tname + "", doc, args_n)
+    if r3.len > 0 { << r3 }
+    r4 := mcp_v2_group_d_4(id_json + "", tname + "", doc, args_n)
+    if r4.len > 0 { << r4 }
     << ""
 }

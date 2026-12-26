@@ -232,73 +232,74 @@ void *xum_apple_live_enc_create(int64_t codec_id, int64_t w, int64_t h,
 int64_t xum_apple_live_enc_feed_rgba(void *handle, const uint8_t *rgba, int64_t pts_ms, int64_t force_key) {
     XumAppleLiveEnc *e = (XumAppleLiveEnc *)handle;
     if (!e || !e->session || !rgba) return -1;
-
-    CVPixelBufferRef pb = NULL;
-    const void *pb_keys[1] = { kCVPixelBufferIOSurfacePropertiesKey };
-    CFDictionaryRef empty_d = CFDictionaryCreate(
-        kCFAllocatorDefault, NULL, NULL, 0,
-        &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-    const void *pb_vals[1] = { empty_d };
-    CFDictionaryRef attrs = CFDictionaryCreate(
-        kCFAllocatorDefault, pb_keys, pb_vals, 1,
-        &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-    CVReturn cr = CVPixelBufferCreate(
-        kCFAllocatorDefault, (size_t)e->w, (size_t)e->h,
-        kCVPixelFormatType_32BGRA, attrs, &pb);
-    if (attrs) CFRelease(attrs);
-    if (empty_d) CFRelease(empty_d);
-    if (cr != kCVReturnSuccess || !pb) return -2;
-
-    CVBufferSetAttachment(pb, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, kCVAttachmentMode_ShouldPropagate);
-    CVBufferSetAttachment(pb, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, kCVAttachmentMode_ShouldPropagate);
-    CVBufferSetAttachment(pb, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, kCVAttachmentMode_ShouldPropagate);
-
-    CVPixelBufferLockBaseAddress(pb, 0);
-    uint8_t *dst = (uint8_t *)CVPixelBufferGetBaseAddress(pb);
-    size_t stride = CVPixelBufferGetBytesPerRow(pb);
-    for (int32_t y = 0; y < e->h; y++) {
-        const uint8_t *srow = rgba + (size_t)y * (size_t)e->w * 4u;
-        uint8_t *drow = dst + (size_t)y * stride;
-        for (int32_t x = 0; x < e->w; x++) {
-            drow[x * 4 + 0] = srow[x * 4 + 2]; // B
-            drow[x * 4 + 1] = srow[x * 4 + 1]; // G
-            drow[x * 4 + 2] = srow[x * 4 + 0]; // R
-            drow[x * 4 + 3] = srow[x * 4 + 3]; // A
-        }
-    }
-    CVPixelBufferUnlockBaseAddress(pb, 0);
-
-    int64_t dur_ms = (e->fps_num > 0) ? ((1000LL * e->fps_den) / e->fps_num) : 33;
-    if (dur_ms <= 0) dur_ms = 33;
-    CMTime pts = CMTimeMake(pts_ms, 1000);
-    CMTime dur = CMTimeMake(dur_ms, 1000);
-
-    CFDictionaryRef fopts = NULL;
-    if (force_key) {
-        const void *okeys[1] = { kVTEncodeFrameOptionKey_ForceKeyFrame };
-        const void *ovals[1] = { kCFBooleanTrue };
-        fopts = CFDictionaryCreate(
-            kCFAllocatorDefault, okeys, ovals, 1,
+    @autoreleasepool {
+        CVPixelBufferRef pb = NULL;
+        const void *pb_keys[1] = { kCVPixelBufferIOSurfacePropertiesKey };
+        CFDictionaryRef empty_d = CFDictionaryCreate(
+            kCFAllocatorDefault, NULL, NULL, 0,
             &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-    }
-    pthread_mutex_lock(&e->lock);
-    e->last_err = 0;
-    pthread_mutex_unlock(&e->lock);
+        const void *pb_vals[1] = { empty_d };
+        CFDictionaryRef attrs = CFDictionaryCreate(
+            kCFAllocatorDefault, pb_keys, pb_vals, 1,
+            &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+        CVReturn cr = CVPixelBufferCreate(
+            kCFAllocatorDefault, (size_t)e->w, (size_t)e->h,
+            kCVPixelFormatType_32BGRA, attrs, &pb);
+        if (attrs) CFRelease(attrs);
+        if (empty_d) CFRelease(empty_d);
+        if (cr != kCVReturnSuccess || !pb) return -2;
 
-    VTEncodeInfoFlags flags = 0;
-    OSStatus st = VTCompressionSessionEncodeFrame(e->session, pb, pts, dur, fopts, NULL, &flags);
-    if (fopts) CFRelease(fopts);
-    CVPixelBufferRelease(pb);
-    if (st != noErr) return (int64_t)st;
-    e->last_pts_ms = pts_ms;
-    if (e->realtime) {
-        (void)VTCompressionSessionCompleteFrames(e->session, pts);
+        CVBufferSetAttachment(pb, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, kCVAttachmentMode_ShouldPropagate);
+        CVBufferSetAttachment(pb, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, kCVAttachmentMode_ShouldPropagate);
+        CVBufferSetAttachment(pb, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, kCVAttachmentMode_ShouldPropagate);
+
+        CVPixelBufferLockBaseAddress(pb, 0);
+        uint8_t *dst = (uint8_t *)CVPixelBufferGetBaseAddress(pb);
+        size_t stride = CVPixelBufferGetBytesPerRow(pb);
+        for (int32_t y = 0; y < e->h; y++) {
+            const uint8_t *srow = rgba + (size_t)y * (size_t)e->w * 4u;
+            uint8_t *drow = dst + (size_t)y * stride;
+            for (int32_t x = 0; x < e->w; x++) {
+                drow[x * 4 + 0] = srow[x * 4 + 2]; // B
+                drow[x * 4 + 1] = srow[x * 4 + 1]; // G
+                drow[x * 4 + 2] = srow[x * 4 + 0]; // R
+                drow[x * 4 + 3] = srow[x * 4 + 3]; // A
+            }
+        }
+        CVPixelBufferUnlockBaseAddress(pb, 0);
+
+        int64_t dur_ms = (e->fps_num > 0) ? ((1000LL * e->fps_den) / e->fps_num) : 33;
+        if (dur_ms <= 0) dur_ms = 33;
+        CMTime pts = CMTimeMake(pts_ms, 1000);
+        CMTime dur = CMTimeMake(dur_ms, 1000);
+
+        CFDictionaryRef fopts = NULL;
+        if (force_key) {
+            const void *okeys[1] = { kVTEncodeFrameOptionKey_ForceKeyFrame };
+            const void *ovals[1] = { kCFBooleanTrue };
+            fopts = CFDictionaryCreate(
+                kCFAllocatorDefault, okeys, ovals, 1,
+                &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+        }
+        pthread_mutex_lock(&e->lock);
+        e->last_err = 0;
+        pthread_mutex_unlock(&e->lock);
+
+        VTEncodeInfoFlags flags = 0;
+        OSStatus st = VTCompressionSessionEncodeFrame(e->session, pb, pts, dur, fopts, NULL, &flags);
+        if (fopts) CFRelease(fopts);
+        CVPixelBufferRelease(pb);
+        if (st != noErr) return (int64_t)st;
+        e->last_pts_ms = pts_ms;
+        if (e->realtime) {
+            (void)VTCompressionSessionCompleteFrames(e->session, pts);
+        }
+        pthread_mutex_lock(&e->lock);
+        int32_t cb_err = e->last_err;
+        e->last_err = 0;
+        pthread_mutex_unlock(&e->lock);
+        return (int64_t)cb_err;
     }
-    pthread_mutex_lock(&e->lock);
-    int32_t cb_err = e->last_err;
-    e->last_err = 0;
-    pthread_mutex_unlock(&e->lock);
-    return (int64_t)cb_err;
 }
 
 int64_t xum_apple_live_enc_flush(void *handle) {
@@ -375,18 +376,20 @@ int64_t xum_apple_live_enc_extra_copy(void *handle, uint8_t *dst, int64_t cap) {
 void xum_apple_live_enc_destroy(void *handle) {
     XumAppleLiveEnc *e = (XumAppleLiveEnc *)handle;
     if (!e) return;
-    if (e->session) {
-        VTCompressionSessionInvalidate(e->session);
-        CFRelease(e->session);
-        e->session = NULL;
+    @autoreleasepool {
+        if (e->session) {
+            VTCompressionSessionInvalidate(e->session);
+            CFRelease(e->session);
+            e->session = NULL;
+        }
+        pthread_mutex_lock(&e->lock);
+        for (int64_t i = 0; i < e->pkt_count; i++) {
+            free(e->pkts[i].data);
+        }
+        free(e->pkts);
+        free(e->extradata);
+        pthread_mutex_unlock(&e->lock);
+        pthread_mutex_destroy(&e->lock);
+        free(e);
     }
-    pthread_mutex_lock(&e->lock);
-    for (int64_t i = 0; i < e->pkt_count; i++) {
-        free(e->pkts[i].data);
-    }
-    free(e->pkts);
-    free(e->extradata);
-    pthread_mutex_unlock(&e->lock);
-    pthread_mutex_destroy(&e->lock);
-    free(e);
 }

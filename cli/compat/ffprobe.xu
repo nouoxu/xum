@@ -1,5 +1,6 @@
 @"github.com/xulang-org/xum/cli/compat"
 
+#io
 #os
 #strconv
 #strings
@@ -283,19 +284,21 @@ fn ffp_filter_tags(tags &[]media.TagEntry, sf &FfpSectionFilter) []media.TagEntr
 }
 
 fn ffp_build_tags_json(tags &[]media.TagEntry, sf &FfpSectionFilter) string {
-    $j := "{"
+    $j := io.buffer()
+    _ := j.write_str("{")
     $cnt := 0
     for i in 0:tags.len {
         t := &tags[i]
         if sf.has_filter && !ffp_filter_allows(sf, &t.key) { -> }
-        if cnt > 0 { j = j + ", " }
-        j = j + cfmt.json_escape(&t.key) + ": " + cfmt.json_escape(&t.value)
+        if cnt > 0 { _ := j.write_str(", ") }
+        _ := j.write_str(cfmt.json_escape(&t.key))
+        _ := j.write_str(": ")
+        _ := j.write_str(cfmt.json_escape(&t.value))
         cnt += 1
     }
-    j = j + "}"
-    << j
+    _ := j.write_str("}")
+    << j.bytes()
 }
-
 fn ffp_stream_tags_entries(s &media.StreamInfo) []media.TagEntry {
     $out := []media.TagEntry{}
     if s.language.len > 0 {
@@ -333,15 +336,17 @@ fn ffp_stream_disp_entries(s &media.StreamInfo, sf &FfpSectionFilter) []FfpField
 
 fn ffp_build_disp_json(s &media.StreamInfo, sf &FfpSectionFilter) string {
     items := ffp_stream_disp_entries(s, sf)
-    $j := "{"
+    $j := io.buffer()
+    _ := j.write_str("{")
     for i in 0:items.len {
-        if i > 0 { j = j + ", " }
-        j = j + cfmt.json_escape(&items[i].key) + ": " + items[i].val
+        if i > 0 { _ := j.write_str(", ") }
+        _ := j.write_str(cfmt.json_escape(&items[i].key))
+        _ := j.write_str(": ")
+        _ := j.write_str(items[i].val)
     }
-    j = j + "}"
-    << j
+    _ := j.write_str("}")
+    << j.bytes()
 }
-
 fn ffp_want_stream_disp(ef &FfpEntriesFilter) bool {
     has_s := ef.stream.has_filter || ef.stream_tags.has_filter || ef.stream_disposition.has_filter
     if !has_s { << true }
@@ -905,7 +910,9 @@ fn ffp_collect_frame_fields(info &media.ContainerInfo, ref &FfpItemRef, sf &FfpS
 }
 
 fn ffp_format_json_obj(fields &[]FfpField, indent string) string {
-    $j := indent + "{\n"
+    $j := io.buffer()
+    _ := j.write_str(indent + "")
+    _ := j.write_str("{\n")
     for i in 0:fields.len {
         f := &fields[i]
         $val_s := ""
@@ -914,14 +921,18 @@ fn ffp_format_json_obj(fields &[]FfpField, indent string) string {
         } else {
             val_s = cfmt.json_escape(&f.val)
         }
-        j = j + indent + "    " + cfmt.json_escape(&f.key) + ": " + val_s
-        if i + 1 < fields.len { j = j + "," }
-        j = j + "\n"
+        _ := j.write_str(indent + "")
+        _ := j.write_str("    ")
+        _ := j.write_str(cfmt.json_escape(&f.key))
+        _ := j.write_str(": ")
+        _ := j.write_str(val_s + "")
+        if i + 1 < fields.len { _ := j.write_str(",") }
+        _ := j.write_str("\n")
     }
-    j = j + indent + "}"
-    << j
+    _ := j.write_str(indent + "")
+    _ := j.write_str("}")
+    << j.bytes()
 }
-
 fn ffp_collect_program_fields(info &media.ContainerInfo, sf &FfpSectionFilter) []FfpField {
     $fields := []FfpField{}
     fields.push(FfpField{key: "program_id", val: "1", is_num: true, is_raw_json: false})
@@ -1037,37 +1048,38 @@ fn ffp_format_json_with_sections(info &media.ContainerInfo, select_stream string
     pkt_cnts := ffp_compute_read_counts(info, &select_stream, ri, count_packets, false)
     frm_cnts := ffp_compute_read_counts(info, &select_stream, ri, count_frames, true)
 
-    $j := "{\n"
+    $j := io.buffer()
+    _ := j.write_str("{\n")
     $emitted := 0
     if show_packets {
         prefs := ffp_collect_packet_refs(info, &select_stream, ri)
-        j = j + "    \"packets\": [\n"
+        _ := j.write_str("    \"packets\": [\n")
         for i in 0:prefs.len {
-            if i > 0 { j = j + ",\n" }
+            if i > 0 { _ := j.write_str(",\n") }
             $fs := ffp_collect_packet_fields(info, &prefs[i], &ef.packet)
             ffp_apply_pretty_fields($&fs, do_unit, do_prefix, do_sexagesimal, do_byte_binary)
-            j = j + ffp_format_json_obj(&fs, "        ")
+            _ := j.write_str(ffp_format_json_obj(&fs, "        "))
         }
-        if prefs.len > 0 { j = j + "\n" }
-        j = j + "    ]"
+        if prefs.len > 0 { _ := j.write_str("\n") }
+        _ := j.write_str("    ]")
         emitted += 1
-        if emitted < sec_count { j = j + "," }
-        j = j + "\n"
+        if emitted < sec_count { _ := j.write_str(",") }
+        _ := j.write_str("\n")
     }
     if show_frames {
         frefs := ffp_collect_frame_refs(info, &select_stream, ri)
-        j = j + "    \"frames\": [\n"
+        _ := j.write_str("    \"frames\": [\n")
         for i in 0:frefs.len {
-            if i > 0 { j = j + ",\n" }
+            if i > 0 { _ := j.write_str(",\n") }
             $fs := ffp_collect_frame_fields(info, &frefs[i], &ef.frame)
             ffp_apply_pretty_fields($&fs, do_unit, do_prefix, do_sexagesimal, do_byte_binary)
-            j = j + ffp_format_json_obj(&fs, "        ")
+            _ := j.write_str(ffp_format_json_obj(&fs, "        "))
         }
-        if frefs.len > 0 { j = j + "\n" }
-        j = j + "    ]"
+        if frefs.len > 0 { _ := j.write_str("\n") }
+        _ := j.write_str("    ]")
         emitted += 1
-        if emitted < sec_count { j = j + "," }
-        j = j + "\n"
+        if emitted < sec_count { _ := j.write_str(",") }
+        _ := j.write_str("\n")
     }
     if show_programs {
         if ffp_has_programs(info) {
@@ -1086,73 +1098,78 @@ fn ffp_format_json_with_sections(info &media.ContainerInfo, select_stream string
             if scnt_p > 0 { pstreams = pstreams + "\n            " }
             pstreams = pstreams + "]"
             pfs.push(FfpField{key: "streams", val: pstreams, is_num: false, is_raw_json: true})
-            j = j + "    \"programs\": [\n"
-            j = j + ffp_format_json_obj(&pfs, "        ") + "\n"
-            j = j + "    ]"
+            _ := j.write_str("    \"programs\": [\n")
+            _ := j.write_str(ffp_format_json_obj(&pfs, "        "))
+            _ := j.write_str("\n")
+            _ := j.write_str("    ]")
         } else {
-            j = j + "    \"programs\": [\n    ]"
+            _ := j.write_str("    \"programs\": [\n    ]")
         }
         emitted += 1
-        if emitted < sec_count { j = j + "," }
-        j = j + "\n"
+        if emitted < sec_count { _ := j.write_str(",") }
+        _ := j.write_str("\n")
     }
     if show_streams {
-        j = j + "    \"streams\": [\n"
+        _ := j.write_str("    \"streams\": [\n")
         $scnt := 0
         for i in 0:info.streams.len {
             if !ffp_stream_matches(info, i, &select_stream) { -> }
-            if scnt > 0 { j = j + ",\n" }
+            if scnt > 0 { _ := j.write_str(",\n") }
             $fs := ffp_collect_stream_fields(info, i, &ef, count_packets, count_frames, pkt_cnts[i], frm_cnts[i])
             ffp_apply_pretty_fields($&fs, do_unit, do_prefix, do_sexagesimal, do_byte_binary)
-            j = j + ffp_format_json_obj(&fs, "        ")
+            _ := j.write_str(ffp_format_json_obj(&fs, "        "))
             scnt += 1
         }
-        if scnt > 0 { j = j + "\n" }
-        j = j + "    ]"
+        if scnt > 0 { _ := j.write_str("\n") }
+        _ := j.write_str("    ]")
         emitted += 1
-        if emitted < sec_count { j = j + "," }
-        j = j + "\n"
+        if emitted < sec_count { _ := j.write_str(",") }
+        _ := j.write_str("\n")
     }
     if show_format {
         $fs := ffp_collect_format_fields(info, &ef)
         ffp_apply_pretty_fields($&fs, do_unit, do_prefix, do_sexagesimal, do_byte_binary)
-        j = j + "    \"format\": {\n"
+        _ := j.write_str("    \"format\": {\n")
         for i in 0:fs.len {
             f := &fs[i]
             $val_s := ""
             if f.is_num || f.is_raw_json { val_s = f.val + "" }
             else { val_s = cfmt.json_escape(&f.val) }
-            j = j + "        " + cfmt.json_escape(&f.key) + ": " + val_s
-            if i + 1 < fs.len { j = j + "," }
-            j = j + "\n"
+            _ := j.write_str("        ")
+            _ := j.write_str(cfmt.json_escape(&f.key))
+            _ := j.write_str(": ")
+            _ := j.write_str(val_s + "")
+            if i + 1 < fs.len { _ := j.write_str(",") }
+            _ := j.write_str("\n")
         }
-        j = j + "    }"
+        _ := j.write_str("    }")
         emitted += 1
-        if emitted < sec_count { j = j + "," }
-        j = j + "\n"
+        if emitted < sec_count { _ := j.write_str(",") }
+        _ := j.write_str("\n")
     }
     if show_chapters {
-        j = j + "    \"chapters\": [\n"
+        _ := j.write_str("    \"chapters\": [\n")
         for i in 0:info.chapters.len {
-            if i > 0 { j = j + ",\n" }
+            if i > 0 { _ := j.write_str(",\n") }
             $fs := ffp_collect_chapter_fields(info, i, &ef)
             ffp_apply_pretty_fields($&fs, do_unit, do_prefix, do_sexagesimal, do_byte_binary)
-            j = j + ffp_format_json_obj(&fs, "        ")
+            _ := j.write_str(ffp_format_json_obj(&fs, "        "))
         }
-        if info.chapters.len > 0 { j = j + "\n" }
-        j = j + "    ]"
+        if info.chapters.len > 0 { _ := j.write_str("\n") }
+        _ := j.write_str("    ]")
         emitted += 1
-        if emitted < sec_count { j = j + "," }
-        j = j + "\n"
+        if emitted < sec_count { _ := j.write_str(",") }
+        _ := j.write_str("\n")
     }
     if show_pixel_formats {
-        j = j + ffp_pixel_formats_json_block() + "\n"
+        _ := j.write_str(ffp_pixel_formats_json_block())
+        _ := j.write_str("\n")
     }
-    j = j + "}"
-    << j
+    _ := j.write_str("}")
+    << j.bytes()
 }
-
-pub fn format_ffprobe_json(info &media.ContainerInfo, select_stream string, entries_spec string) string {
+pub 
+fn format_ffprobe_json(info &media.ContainerInfo, select_stream string, entries_spec string) string {
     ef := ffp_parse_entries_spec(&entries_spec)
     $show_s := true
     $show_f := true
@@ -1593,17 +1610,21 @@ fn ffp_pixel_formats_json_block() string {
     }
     comps := [17]int{3, 3, 3, 3, 2, 2, 3, 3, 4, 4, 4, 4, 1, 4, 4, 4, 4}
     bpp := [17]int{12, 16, 24, 15, 12, 15, 24, 24, 32, 32, 32, 32, 8, 20, 24, 32, 40}
-    $j := "    \"pixel_formats\": [\n"
+    $j := io.buffer()
+    _ := j.write_str("    \"pixel_formats\": [\n")
     for i in 0:17 {
-        if i > 0 { j = j + ",\n" }
-        j = j + "        {\"name\": " + cfmt.json_escape(&names[i]) +
-            ", \"nb_components\": " + strconv.itoa(comps[i]) +
-            ", \"bits_per_pixel\": " + strconv.itoa(bpp[i]) + "}"
+        if i > 0 { _ := j.write_str(",\n") }
+        _ := j.write_str("        {\"name\": ")
+        _ := j.write_str(cfmt.json_escape(&names[i]))
+        _ := j.write_str(", \"nb_components\": ")
+        _ := j.write_str(strconv.itoa(comps[i]))
+        _ := j.write_str(", \"bits_per_pixel\": ")
+        _ := j.write_str(strconv.itoa(bpp[i]))
+        _ := j.write_str("}")
     }
-    j = j + "\n    ]"
-    << j
+    _ := j.write_str("\n    ]")
+    << j.bytes()
 }
-
 fn ffp_pixel_formats_xml_block() string {
     names := [17]string{
         "yuv420p", "yuv422p", "yuv444p", "yuv420p10le", "nv12", "p010le",
@@ -1612,16 +1633,20 @@ fn ffp_pixel_formats_xml_block() string {
     }
     comps := [17]int{3, 3, 3, 3, 2, 2, 3, 3, 4, 4, 4, 4, 1, 4, 4, 4, 4}
     bpp := [17]int{12, 16, 24, 15, 12, 15, 24, 24, 32, 32, 32, 32, 8, 20, 24, 32, 40}
-    $x := "    <pixel_formats>\n"
+    $x := io.buffer()
+    _ := x.write_str("    <pixel_formats>\n")
     for i in 0:17 {
-        x = x + "        <pixel_format name=\"" + ffp_xml_escape(&names[i]) +
-            "\" nb_components=\"" + strconv.itoa(comps[i]) +
-            "\" bits_per_pixel=\"" + strconv.itoa(bpp[i]) + "\"/>\n"
+        _ := x.write_str("        <pixel_format name=\"")
+        _ := x.write_str(ffp_xml_escape(&names[i]))
+        _ := x.write_str("\" nb_components=\"")
+        _ := x.write_str(strconv.itoa(comps[i]))
+        _ := x.write_str("\" bits_per_pixel=\"")
+        _ := x.write_str(strconv.itoa(bpp[i]))
+        _ := x.write_str("\"/>\n")
     }
-    x = x + "    </pixel_formats>\n"
-    << x
+    _ := x.write_str("    </pixel_formats>\n")
+    << x.bytes()
 }
-
 fn ffp_emit_pixel_formats(fmt_spec &FfpFormatSpec) {
     if fmt_spec.kind == "json" {
         j := "{\n" + ffp_pixel_formats_json_block() + "\n}"
@@ -1691,43 +1716,50 @@ fn ffp_render_xml_doc(info &media.ContainerInfo, select_stream &string, ef &FfpE
                       do_unit bool, do_prefix bool, do_sexagesimal bool, do_byte_binary bool) string {
     pkt_cnts := ffp_compute_read_counts(info, select_stream, ri, count_packets, false)
     frm_cnts := ffp_compute_read_counts(info, select_stream, ri, count_frames, true)
-    $x := "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ffprobe>\n"
+    $x := io.buffer()
+    _ := x.write_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ffprobe>\n")
     if show_pixel_formats {
-        x = x + ffp_pixel_formats_xml_block()
+        _ := x.write_str(ffp_pixel_formats_xml_block())
     }
     if show_programs {
         if ffp_has_programs(info) {
             $pfs := ffp_collect_program_fields(info, &ef.program)
             ffp_apply_pretty_fields($&pfs, do_unit, do_prefix, do_sexagesimal, do_byte_binary)
-            x = x + "    <programs>\n        <program" + ffp_render_xml_attrs(&pfs) + "/>\n    </programs>\n"
+            _ := x.write_str("    <programs>\n        <program")
+            _ := x.write_str(ffp_render_xml_attrs(&pfs))
+            _ := x.write_str("/>\n    </programs>\n")
         } else {
-            x = x + "    <programs>\n    </programs>\n"
+            _ := x.write_str("    <programs>\n    </programs>\n")
         }
     }
     if show_packets {
         prefs := ffp_collect_packet_refs(info, select_stream, ri)
-        x = x + "    <packets>\n"
+        _ := x.write_str("    <packets>\n")
         for i in 0:prefs.len {
             $fs := ffp_collect_packet_fields(info, &prefs[i], &ef.packet)
             ffp_apply_pretty_fields($&fs, do_unit, do_prefix, do_sexagesimal, do_byte_binary)
-            x = x + "        <packet" + ffp_render_xml_attrs(&fs) + "/>\n"
+            _ := x.write_str("        <packet")
+            _ := x.write_str(ffp_render_xml_attrs(&fs))
+            _ := x.write_str("/>\n")
         }
-        x = x + "    </packets>\n"
+        _ := x.write_str("    </packets>\n")
     }
     if show_frames {
         frefs := ffp_collect_frame_refs(info, select_stream, ri)
-        x = x + "    <frames>\n"
+        _ := x.write_str("    <frames>\n")
         for i in 0:frefs.len {
             $fs := ffp_collect_frame_fields(info, &frefs[i], &ef.frame)
             ffp_apply_pretty_fields($&fs, do_unit, do_prefix, do_sexagesimal, do_byte_binary)
-            x = x + "        <frame" + ffp_render_xml_attrs(&fs) + "/>\n"
+            _ := x.write_str("        <frame")
+            _ := x.write_str(ffp_render_xml_attrs(&fs))
+            _ := x.write_str("/>\n")
         }
-        x = x + "    </frames>\n"
+        _ := x.write_str("    </frames>\n")
     }
     if show_streams {
         want_disp := ffp_want_stream_disp(ef)
         want_tags := ffp_want_stream_tags(ef)
-        x = x + "    <streams>\n"
+        _ := x.write_str("    <streams>\n")
         for si in 0:info.streams.len {
             if !ffp_stream_matches(info, si, select_stream) { -> }
             $fs := ffp_collect_stream_fields(info, si, ef, count_packets, count_frames, pkt_cnts[si], frm_cnts[si])
@@ -1756,16 +1788,22 @@ fn ffp_render_xml_doc(info &media.ContainerInfo, select_stream &string, ef &FfpE
                 tag_lines = tag_lines + "            <side_data_list>\n                <side_data side_data_type=\"Display Matrix\" rotation=\"" + strconv.itoa(dm_rot) + "\"/>\n            </side_data_list>\n"
             }
             if tag_lines.len > 0 {
-                x = x + "        <stream" + ffp_render_xml_attrs(&fs) + ">\n" + tag_lines + "        </stream>\n"
+                _ := x.write_str("        <stream")
+                _ := x.write_str(ffp_render_xml_attrs(&fs))
+                _ := x.write_str(">\n")
+                _ := x.write_str(tag_lines + "")
+                _ := x.write_str("        </stream>\n")
             } else {
-                x = x + "        <stream" + ffp_render_xml_attrs(&fs) + "/>\n"
+                _ := x.write_str("        <stream")
+                _ := x.write_str(ffp_render_xml_attrs(&fs))
+                _ := x.write_str("/>\n")
             }
         }
-        x = x + "    </streams>\n"
+        _ := x.write_str("    </streams>\n")
     }
     if show_chapters {
         want_c_tags := ffp_want_chapter_tags(ef)
-        x = x + "    <chapters>\n"
+        _ := x.write_str("    <chapters>\n")
         for ci in 0:info.chapters.len {
             $fs := ffp_collect_chapter_fields(info, ci, ef)
             ffp_apply_pretty_fields($&fs, do_unit, do_prefix, do_sexagesimal, do_byte_binary)
@@ -1779,12 +1817,18 @@ fn ffp_render_xml_doc(info &media.ContainerInfo, select_stream &string, ef &FfpE
                 }
             }
             if tag_lines.len > 0 {
-                x = x + "        <chapter" + ffp_render_xml_attrs(&fs) + ">\n" + tag_lines + "        </chapter>\n"
+                _ := x.write_str("        <chapter")
+                _ := x.write_str(ffp_render_xml_attrs(&fs))
+                _ := x.write_str(">\n")
+                _ := x.write_str(tag_lines + "")
+                _ := x.write_str("        </chapter>\n")
             } else {
-                x = x + "        <chapter" + ffp_render_xml_attrs(&fs) + "/>\n"
+                _ := x.write_str("        <chapter")
+                _ := x.write_str(ffp_render_xml_attrs(&fs))
+                _ := x.write_str("/>\n")
             }
         }
-        x = x + "    </chapters>\n"
+        _ := x.write_str("    </chapters>\n")
     }
     if show_format {
         $fs := ffp_collect_format_fields(info, ef)
@@ -1798,15 +1842,20 @@ fn ffp_render_xml_doc(info &media.ContainerInfo, select_stream &string, ef &FfpE
             }
         }
         if tag_lines.len > 0 {
-            x = x + "    <format" + ffp_render_xml_attrs(&fs) + ">\n" + tag_lines + "    </format>\n"
+            _ := x.write_str("    <format")
+            _ := x.write_str(ffp_render_xml_attrs(&fs))
+            _ := x.write_str(">\n")
+            _ := x.write_str(tag_lines + "")
+            _ := x.write_str("    </format>\n")
         } else {
-            x = x + "    <format" + ffp_render_xml_attrs(&fs) + "/>\n"
+            _ := x.write_str("    <format")
+            _ := x.write_str(ffp_render_xml_attrs(&fs))
+            _ := x.write_str("/>\n")
         }
     }
-    x = x + "</ffprobe>"
-    << x
+    _ := x.write_str("</ffprobe>")
+    << x.bytes()
 }
-
 fn ffp_print_usage() {
     println("xum ffprobe (" + cfmt.XUM_VERSION + ") — Pure-Xu ffprobe-compatible media inspector")
     println("")
@@ -1834,7 +1883,8 @@ fn ffp_print_usage() {
     println("  -h, --help                Show this help")
 }
 
-pub fn run_ffprobe_compat(args &[]string) int {
+pub 
+fn run_ffprobe_compat(args &[]string) int {
     $start := 0
     if args.len >= 2 && (args[1] == "ffprobe" || args[1] == "--ffprobe") {
         start = 2

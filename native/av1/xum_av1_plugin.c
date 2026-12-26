@@ -201,10 +201,10 @@ static uint8_t *build_av1c(const uint8_t *hdr, size_t hdr_len, int bit_depth, in
                 shift += 7;
                 if (shift > 56) break;
             }
-            obu_sz = (size_t)v;
+            obu_sz = (v > (uint64_t)(hdr_len - off)) ? (hdr_len - off) : (size_t)v;
         }
         size_t total = (off - pos) + obu_sz;
-        if (pos + total > hdr_len) total = hdr_len - pos;
+        if (total > hdr_len - pos) total = hdr_len - pos;
         if (obu_type == 1) {
             seq_obu = hdr + pos;
             seq_obu_len = total;
@@ -276,6 +276,7 @@ static uint8_t *build_av1c(const uint8_t *hdr, size_t hdr_len, int bit_depth, in
         }
     }
 
+    if (seq_obu_len > (size_t)(INT32_MAX - 16)) return NULL;
     int32_t total_sz = 4 + (int32_t)seq_obu_len;
     uint8_t *av1c = (uint8_t *)malloc((size_t)total_sz);
     if (!av1c) return NULL;

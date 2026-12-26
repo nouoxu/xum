@@ -12,6 +12,7 @@
 #strconv
 #sync/pool
 media #"github.com/xulang-org/xum/core/media"
+platform #"github.com/xulang-org/xum/core/platform"
 detect #"github.com/xulang-org/xum/format/detect"
 hw #"github.com/xulang-org/xum/codec/hw"
 
@@ -384,7 +385,7 @@ pub fn detect_scenes(input_path string, threshold f64, min_sec f64, threads int,
     if thresh <= 0.0 { thresh = 0.28 }
     $msec := min_sec
     if msec < 0.0 { msec = 0.5 }
-    $src := detect.open_muxable_source(input_path + "", input_path + ".xum_scn") >>>
+    $src := detect.open_muxable_source(input_path + "", "") >>>
     info := &src.info
     vidx := find_video_idx(info)
     if vidx < 0 {
@@ -503,7 +504,7 @@ pub fn detect_scenes(input_path string, threshold f64, min_sec f64, threads int,
             r := <-done
             results.push(r)
         }
-        if procs > 1 { pool.stop_scheduler() }
+        if procs > 1 && platform.should_manage_cli_scheduler() { pool.stop_scheduler() }
     }
 
     // Order chunk indices 0..jobs.len-1 by chunk id

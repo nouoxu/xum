@@ -158,8 +158,8 @@ typedef struct {
 
 // Fused decode -> direct YUV crop/scale (or RGB24 grade_fx) -> 4-slot ring -> threaded encode pipeline.
 // Field index for xum_pvpipe_sample_field: 0=offset, 1=size, 2=pts, 3=dts, 4=duration, 5=is_key.
-// Key for xum_pvpipe_stat: 0=decoded_frames, 1=encoded_packets, 2=direct_yuv_frames,
-//                          3=graded_frames, 4=out_bytes, 5=last_err.
+// Key for xum_pvpipe_stat: 0=decoded_frames, 1=decoded_frames (alias), 2=encoded_packets,
+//                          3=direct_yuv_frames, 4=graded_frames, 5=out_bytes, 6=last_err.
 XUM_EXPORT void   *xum_pvpipe_create(const XumPvPipeConfig *cfg,
                                      const uint8_t *src_extradata, int64_t src_extra_len,
                                      const char *vdat_path);
@@ -273,5 +273,13 @@ XUM_EXPORT int64_t xum_port_jpeg_enc_rgb24(void *handle, const uint8_t *rgb,
                                              int64_t w, int64_t h, int64_t quality,
                                              uint8_t *dst, int64_t dst_cap);
 XUM_EXPORT void    xum_port_jpeg_enc_destroy(void *handle);
+
+XUM_EXPORT int64_t xum_pvdec_set_fps_filter(void *handle, int64_t skip_lead, double src_fps, double dst_fps);
+XUM_EXPORT int64_t xum_pvdec_set_color_matrix(void *handle, int64_t matrix);
+XUM_EXPORT int64_t xum_port_gif_save_frames_mt(const char *out_path,
+                                               const uint8_t *const *frames,
+                                               int64_t n_frames, int64_t w, int64_t h,
+                                               int64_t delay_cs, int64_t dither,
+                                               int64_t *out_pal_colors);
 
 #endif

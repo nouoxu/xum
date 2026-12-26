@@ -367,6 +367,12 @@ fn parse_stsd(m &mmap.Mapping, start int, end int, s $&media.StreamInfo) int {
     << 0
 }
 
+fn capped_reserve_len(n int) int {
+    if n <= 0 { << 0 }
+    if n > 65536 { << 65536 }
+    << n
+}
+
 fn parse_stbl_box(m &mmap.Mapping, bh &BoxHeader, tb $&TrackBuild) int {
     if bh.kind == "stts" && bh.data_start + 8 <= bh.end {
         cnt := m.u32_be(bh.data_start + 4) >>>
@@ -408,9 +414,13 @@ fn parse_stbl_box(m &mmap.Mapping, bh &BoxHeader, tb $&TrackBuild) int {
     } else if bh.kind == "stsz" && bh.data_start + 12 <= bh.end {
         tb.stsz_default = m.u32_be(bh.data_start + 4) >>>
         tb.stsz_count = m.u32_be(bh.data_start + 8) >>>
+        if tb.stsz_default < 0 { >> errors.new("mp4: invalid negative stsz default size") }
         if tb.stsz_count < 0 || tb.stsz_count > MAX_SAMPLES_PER_TRACK { >> errors.new("mp4: excessive stsz count") }
+        if tb.stsz_default > 0 && tb.stsz_count > (m.len() / tb.stsz_default) + 1 {
+            >> errors.new("mp4: stsz fixed sample count exceeds file size")
+        }
         if tb.stsz_default == 0 {
-            tb.stsz_sizes.reserve(tb.stsz_count)
+            tb.stsz_sizes.reserve(capped_reserve_len(tb.stsz_count))
             $p := bh.data_start + 12
             for i in 0:tb.stsz_count {
                 if p + 4 > bh.end { <- }
@@ -422,7 +432,7 @@ fn parse_stbl_box(m &mmap.Mapping, bh &BoxHeader, tb $&TrackBuild) int {
     } else if bh.kind == "stco" && bh.data_start + 8 <= bh.end {
         cnt := m.u32_be(bh.data_start + 4) >>>
         if cnt < 0 || cnt > MAX_SAMPLES_PER_TRACK { >> errors.new("mp4: excessive stco entries") }
-        tb.chunk_offsets.reserve(cnt)
+        tb.chunk_offsets.reserve(capped_reserve_len(cnt))
         $p := bh.data_start + 8
         for i in 0:cnt {
             if p + 4 > bh.end { <- }
@@ -433,7 +443,7 @@ fn parse_stbl_box(m &mmap.Mapping, bh &BoxHeader, tb $&TrackBuild) int {
     } else if bh.kind == "co64" && bh.data_start + 8 <= bh.end {
         cnt := m.u32_be(bh.data_start + 4) >>>
         if cnt < 0 || cnt > MAX_SAMPLES_PER_TRACK { >> errors.new("mp4: excessive co64 entries") }
-        tb.chunk_offsets.reserve(cnt)
+        tb.chunk_offsets.reserve(capped_reserve_len(cnt))
         $p := bh.data_start + 8
         for i in 0:cnt {
             if p + 8 > bh.end { <- }
@@ -445,7 +455,7 @@ fn parse_stbl_box(m &mmap.Mapping, bh &BoxHeader, tb $&TrackBuild) int {
         tb.has_stss = true
         cnt := m.u32_be(bh.data_start + 4) >>>
         if cnt < 0 || cnt > MAX_SAMPLES_PER_TRACK { >> errors.new("mp4: excessive stss entries") }
-        tb.sync_samples.reserve(cnt)
+        tb.sync_samples.reserve(capped_reserve_len(cnt))
         $p := bh.data_start + 8
         for i in 0:cnt {
             if p + 4 > bh.end { <- }
@@ -460,13 +470,14 @@ fn parse_stbl_box(m &mmap.Mapping, bh &BoxHeader, tb $&TrackBuild) int {
 fn build_track_samples(tb $&TrackBuild, file_size int) {
     n := tb.stsz_count
     if n <= 0 || tb.chunk_offsets.len == 0 || tb.stsc.len == 0 { << }
-    tb.stream.samples.reserve(n)
+    res_n := capped_reserve_len(n)
+    tb.stream.samples.reserve(res_n)
 
     // Precompute sample offsets & sizes by walking chunks using stsc.
     $sample_offsets := []int{}
     $sample_sizes := []int{}
-    sample_offsets.reserve(n)
-    sample_sizes.reserve(n)
+    sample_offsets.reserve(res_n)
+    sample_sizes.reserve(res_n)
 
     num_chunks := tb.chunk_offsets.len
     $stsc_idx := 0
@@ -634,7 +645,7 @@ fn parse_trak(m &mmap.Mapping, start int, end int, depth int, movie_ts int, info
             while up + 8 <= bh.end {
                 ub := read_box_header(m, up, bh.end) >>> (err) { <- }
                 if ub.kind == "name" && ub.end > ub.data_start {
-                    nm := m.string_at(ub.data_start, ub.end - ub.data_start) >>> (e) { << 0 }
+                    nm := m.string_at(ub.data_start, ub.end - ub.data_start) >>> (e) { <- }
                     if nm.len > 0 { tb.stream.title = nm + "" }
                 }
                 up = ub.end
@@ -774,6 +785,9 @@ fn parse_moof(m &mmap.Mapping, moof &BoxHeader, tracks $&[]TrackBuild, file_size
                     scount := m.u32_be(tb.data_start + 4) >>>
                     if scount < 0 || scount > MAX_SAMPLES_PER_TRACK || tracks[tidx].stream.samples.len + scount > MAX_SAMPLES_PER_TRACK {
                         >> errors.new("mp4: excessive trun sample count")
+                    }
+                    if (flags & 0x000200) == 0 && def_size <= 0 && scount > 65536 {
+                        >> errors.new("mp4: excessive zero-size trun sample count")
                     }
                     $off := tb.data_start + 8
                     if (flags & 0x000001) != 0 && off + 4 <= tb.end {

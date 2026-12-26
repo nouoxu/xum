@@ -515,8 +515,106 @@ fn parse_block_payload(m &mmap.Mapping, start int, end int, cluster_ts int, is_s
                 }
             }
         }
+    } else if lacing == 3 && payload_start + 1 <= end {
+        // EBML lacing (first frame unsigned VINT, middle frames signed delta VINTs)
+        nframes := int(m.byte_at(payload_start) >>> (err) { << 0 }) + 1
+        $pos := payload_start + 1
+        $fsizes := []int{}
+        $sum_prev := 0
+        $ok := (nframes >= 1)
+        if ok && nframes > 1 {
+            b0_0 := int(m.byte_at(pos) >>> (err) { << 0 })
+            $w0 := 1
+            $m0 := 0x80
+            while (b0_0 & m0) == 0 && w0 < 8 {
+                m0 = m0 >> 1
+                w0 += 1
+            }
+            if b0_0 != 0 && (b0_0 & m0) != 0 && pos + w0 <= end {
+                $val0 := b0_0 & (m0 - 1)
+                $all1 := (val0 == (m0 - 1))
+                for bi in 1:w0 {
+                    bb := int(m.byte_at(pos + bi) >>> (err) { << 0 })
+                    if bb != 0xff { all1 = false }
+                    val0 = (val0 << 8) | bb
+                }
+                if !all1 && val0 >= 0 {
+                    fsizes.push(val0)
+                    sum_prev += val0
+                    pos += w0
+                    $prev_sz := val0
+                    for fi in 1:(nframes - 1) {
+                        if pos >= end {
+                            ok = false
+                            <-
+                        }
+                        b0 := int(m.byte_at(pos) >>> (err) { << 0 })
+                        if b0 == 0 {
+                            ok = false
+                            <-
+                        }
+                        $width := 1
+                        $mask := 0x80
+                        while (b0 & mask) == 0 && width < 8 {
+                            mask = mask >> 1
+                            width += 1
+                        }
+                        if width > 7 || (b0 & mask) == 0 || pos + width > end {
+                            ok = false
+                            <-
+                        }
+                        $uval := b0 & (mask - 1)
+                        for bi in 1:width {
+                            bb := int(m.byte_at(pos + bi) >>> (err) { << 0 })
+                            uval = (uval << 8) | bb
+                        }
+                        pos += width
+                        bias := (1 << (7 * width - 1)) - 1
+                        cur_sz := prev_sz + (uval - bias)
+                        if cur_sz < 0 {
+                            ok = false
+                            <-
+                        }
+                        fsizes.push(cur_sz)
+                        sum_prev += cur_sz
+                        prev_sz = cur_sz
+                    }
+                } else {
+                    ok = false
+                }
+            } else {
+                ok = false
+            }
+        }
+        last_sz := end - pos - sum_prev
+        if ok && last_sz >= 0 {
+            fsizes.push(last_sz)
+            $off := pos
+            for i in 0:fsizes.len {
+                if off + fsizes[i] <= end {
+                    streams[tidx].samples.push(media.SampleEntry{
+                        offset: off,
+                        size: fsizes[i],
+                        pts: pts,
+                        dts: pts,
+                        duration: explicit_dur,
+                        is_key: is_key && i == 0
+                    })
+                    off += fsizes[i]
+                }
+            }
+        } else {
+            streams[tidx].samples.push(media.SampleEntry{
+                offset: payload_start,
+                size: payload_size,
+                pts: pts,
+                dts: pts,
+                duration: explicit_dur,
+                is_key: is_key
+            })
+        }
     } else {
-        // EBML lacing fallback: keep whole block
+        // Unsupported lacing fallback: keep whole block
         streams[tidx].samples.push(media.SampleEntry{
             offset: payload_start,
             size: payload_size,

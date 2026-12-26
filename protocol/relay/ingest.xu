@@ -866,7 +866,7 @@ pub fn run_live_ingest_cancelable(cfg &LiveIngestConfig, stop_ch chan int, has_s
     }
 
     $has_avatar := false
-    $av_sess := avatar.empty_avatar_session()
+    $av_list := []avatar.AvatarSession{}
     if avatar.is_avatar_source(&cfg.source) {
         $av_cfg := avatar.default_avatar_live_config()
         avatar.parse_avatar_source(&cfg.source, $&av_cfg)
@@ -878,10 +878,11 @@ pub fn run_live_ingest_cancelable(cfg &LiveIngestConfig, stop_ch chan int, has_s
         av_cfg.audio_enabled = cfg.audio_enabled || cfg.audio_file.len > 0
         av_cfg.audio_freq_hz = cfg.audio_freq_hz
         av_wa := load_wav_or_empty(cfg.audio_file + "")
-        av_sess = avatar.open_avatar_session(&av_cfg, &av_wa, w, h, eff_fps) >>> (err) {
+        av_sess := avatar.open_avatar_session(&av_cfg, &av_wa, w, h, eff_fps) >>> (err) {
             close_sink_bundle($&bundle)
             >> err
         }
+        av_list.push(av_sess)
         has_avatar = true
     }
 
@@ -930,8 +931,8 @@ pub fn run_live_ingest_cancelable(cfg &LiveIngestConfig, stop_ch chan int, has_s
             if poll_stop_ch(stop_ch, has_stop) { <- }
             pts_ms := (fi * 1000) / eff_fps
             if has_avatar {
-                poll_avatar_live_ctl($&av_sess, &cfg.avatar_ctl, &cfg.avatar_ctl_key, fi)
-                _ := av_sess.render_frame_rgba($&rgba, fi, pts_ms)
+                poll_avatar_live_ctl($&av_list[0], &cfg.avatar_ctl, &cfg.avatar_ctl_key, fi)
+                _ := av_list[0].render_frame_rgba($&rgba, fi, pts_ms)
             } else if use_capture {
                 $rc := -3
                 if eff_cap_fmt == "avfoundation" && platform.is_macos() {
@@ -1028,8 +1029,8 @@ pub fn run_live_ingest_cancelable(cfg &LiveIngestConfig, stop_ch chan int, has_s
             if poll_stop_ch(stop_ch, has_stop) { <- }
             pts_ms := (fi * 1000) / eff_fps
             if has_avatar {
-                poll_avatar_live_ctl($&av_sess, &cfg.avatar_ctl, &cfg.avatar_ctl_key, fi)
-                _ := av_sess.render_frame_rgba($&rgba, fi, pts_ms)
+                poll_avatar_live_ctl($&av_list[0], &cfg.avatar_ctl, &cfg.avatar_ctl_key, fi)
+                _ := av_list[0].render_frame_rgba($&rgba, fi, pts_ms)
             } else if use_capture {
                 $rc := hw.portable_capture_frame_rgba(eff_cap_fmt + "", dev_str + "", 0, 0, 0, 0, $&rgba, w, h)
                 if rc != 0 {
@@ -1337,7 +1338,7 @@ pub fn run_live_abr_ingest(cfg &LiveAbrConfig) live.LiveStats {
     }
 
     $has_avatar := false
-    $av_sess := avatar.empty_avatar_session()
+    $av_list := []avatar.AvatarSession{}
     if avatar.is_avatar_source(&cfg.source) {
         $av_cfg := avatar.default_avatar_live_config()
         avatar.parse_avatar_source(&cfg.source, $&av_cfg)
@@ -1349,7 +1350,8 @@ pub fn run_live_abr_ingest(cfg &LiveAbrConfig) live.LiveStats {
         av_cfg.audio_enabled = cfg.audio_enabled || cfg.audio_file.len > 0
         av_cfg.audio_freq_hz = cfg.audio_freq_hz
         av_wa := load_wav_or_empty(cfg.audio_file + "")
-        av_sess = avatar.open_avatar_session(&av_cfg, &av_wa, w, h, eff_fps) >>>
+        av_sess := avatar.open_avatar_session(&av_cfg, &av_wa, w, h, eff_fps) >>>
+        av_list.push(av_sess)
         has_avatar = true
     }
 
@@ -1427,8 +1429,8 @@ pub fn run_live_abr_ingest(cfg &LiveAbrConfig) live.LiveStats {
     for fi in 0:nframes {
         pts_ms := (fi * 1000) / eff_fps
         if has_avatar {
-            poll_avatar_live_ctl($&av_sess, &cfg.avatar_ctl, &cfg.avatar_ctl_key, fi)
-            _ := av_sess.render_frame_rgba($&rgba, fi, pts_ms)
+            poll_avatar_live_ctl($&av_list[0], &cfg.avatar_ctl, &cfg.avatar_ctl_key, fi)
+            _ := av_list[0].render_frame_rgba($&rgba, fi, pts_ms)
         } else if use_capture {
             $rc := -3
             if eff_cap_fmt == "avfoundation" && platform.is_macos() {

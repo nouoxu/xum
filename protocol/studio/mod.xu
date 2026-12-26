@@ -1,11 +1,14 @@
 @"github.com/xulang-org/xum/protocol/studio"
 
 #errors
+#io
 #net
 #os
 #strconv
 #strings
 #sync/pool
+#time
+live #"github.com/xulang-org/xum/protocol/live"
 media #"github.com/xulang-org/xum/core/media"
 detect #"github.com/xulang-org/xum/format/detect"
 inspect #"github.com/xulang-org/xum/format/inspect"
@@ -184,45 +187,15 @@ fn query_param(target &string, key_name string) string {
 fn build_studio_html(version &string, gpu &string) string {
     ev := hesc_st(version)
     eg := hesc_st(gpu)
-    $h := "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-    h = h + "<title>xum Studio v" + ev + "</title>"
-    h = h + "<style>:root{--bg:#0b1120;--panel:#111c33;--line:#1e293b;--fg:#e2e8f0;--muted:#94a3b8;--accent:#38bdf8;--ok:#34d399;--warn:#fbbf24;--fail:#f43f5e}"
-    h = h + "*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,BlinkMacSystemFont,Inter,sans-serif}"
-    h = h + "header{display:flex;justify-content:space-between;align-items:center;padding:14px 24px;border-bottom:1px solid var(--line);background:#0f172a}"
-    h = h + "h1{margin:0;font-size:18px;letter-spacing:.3px}h1 span{color:var(--accent)}"
-    h = h + ".badge{background:#172554;color:var(--accent);padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600}"
-    h = h + ".pill{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;margin-right:8px}"
-    h = h + ".PASS{background:#064e3b;color:var(--ok)}.WARN{background:#451a03;color:var(--warn)}.FAIL{background:#4c0519;color:var(--fail)}"
-    h = h + "main{display:grid;grid-template-columns:270px 1fr;min-height:calc(100vh - 57px)}"
-    h = h + "aside{border-right:1px solid var(--line);padding:16px;background:#0d1526}"
-    h = h + ".file{padding:9px 12px;margin:4px 0;border-radius:8px;cursor:pointer;color:var(--fg);background:transparent;border:1px solid transparent;width:100%;text-align:left;font:inherit}"
-    h = h + ".file:hover,.file.active{background:var(--panel);border-color:var(--accent)}"
-    h = h + ".stage{padding:24px;display:flex;flex-direction:column;gap:14px}"
-    h = h + ".tabs{display:flex;flex-wrap:wrap;gap:8px}.tab{padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--fg);cursor:pointer;font-weight:600}"
-    h = h + ".tab.active{background:var(--accent);color:#0b1120;border-color:var(--accent)}"
-    h = h + "#viz{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;display:none}"
-    h = h + "pre{margin:0;padding:16px;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:auto;max-height:58vh;font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;color:#cbd5e1}"
-    h = h + "</style></head><body><header><h1><span>xum</span> Media Studio v" + ev + "</h1><div class='badge'>" + eg + " &middot; 72 MCP Tools</div></header>"
-    h = h + "<main><aside><div style='color:var(--muted);font-size:12px;margin-bottom:8px;text-transform:uppercase'>Workspace Media</div><div id='files'>Loading...</div></aside>"
-    h = h + "<section class='stage'><div class='tabs'>"
-    h = h + "<button class='tab active' onclick=\"setTab('probe',this)\">Probe</button>"
-    h = h + "<button class='tab' onclick=\"setTab('inspect',this)\">Box Tree &amp; GOP</button>"
-    h = h + "<button class='tab' onclick=\"setTab('bitrate',this)\">Bitrate SVG</button>"
-    h = h + "<button class='tab' onclick=\"setTab('audio-qc',this)\">Audio QC</button>"
-    h = h + "<button class='tab' onclick=\"setTab('key',this)\">Key &amp; Chroma</button>"
-    h = h + "<button class='tab' onclick=\"setTab('beats',this)\">BPM / Beats</button>"
-    h = h + "<button class='tab' onclick=\"setTab('anomalies',this)\">Anomalies</button>"
-    h = h + "</div><div id='viz'></div><pre id='out'>Select a media file on the left...</pre></section></main>"
-    h = h + "<script>let cur='',tab='probe';const PC=['C','C#','D','Eb','E','F','F#','G','Ab','A','Bb','B'];"
-    h = h + "async function loadFiles(){const r=await fetch('/api/files');const d=await r.json();const el=document.getElementById('files');el.innerHTML='';"
-    h = h + "d.files.forEach((f,i)=>{const b=document.createElement('button');b.className='file'+(i===0?' active':'');b.textContent=f;b.onclick=()=>{document.querySelectorAll('.file').forEach(x=>x.classList.remove('active'));b.classList.add('active');cur=f;runApi()};el.appendChild(b);if(i===0){cur=f;runApi()}});} "
-    h = h + "function setTab(t,btn){tab=t;document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));btn.classList.add('active');runApi();} "
-    h = h + "function renderViz(d){const v=document.getElementById('viz');v.style.display='none';v.innerHTML='';"
-    h = h + "if(tab==='audio-qc'&&d.verdict){v.style.display='block';v.innerHTML='<span class=\"pill '+d.verdict+'\">'+d.verdict+'</span> LUFS: <b>'+d.integrated_lufs+'</b> &middot; TP: <b>'+d.true_peak_dbtp+' dBTP</b> &middot; Crest: <b>'+d.crest_factor_db+' dB</b> &middot; Phase: <b>'+d.phase_correlation+'</b> &middot; Clips: <b>'+d.clipped_runs+'</b>';}"
-    h = h + "else if(tab==='key'&&d.chroma){v.style.display='block';let s='<div style=\"margin-bottom:8px\">Key: <b>'+d.key+'</b> ('+d.camelot+' / '+d.open_key+')</div><svg width=\"100%\" height=\"110\" viewBox=\"0 0 600 110\">';d.chroma.forEach((c,i)=>{const bh=Math.max(4,c*80);s+='<rect x=\"'+(i*50+6)+'\" y=\"'+(90-bh)+'\" width=\"36\" height=\"'+bh+'\" rx=\"4\" fill=\"#38bdf8\"/><text x=\"'+(i*50+24)+'\" y=\"106\" text-anchor=\"middle\" fill=\"#94a3b8\" font-size=\"11\">'+PC[i]+'</text>';});v.innerHTML=s+'</svg>';}"
-    h = h + "else if(tab==='bitrate'&&d.windows&&d.windows.length){v.style.display='block';const mx=Math.max(1,...d.windows.map(w=>w.kbps));let pts='';d.windows.forEach((w,i)=>{const x=(i/Math.max(1,d.windows.length-1))*580+10;const y=95-(w.kbps/mx)*82;pts+=x+','+y+' ';});v.innerHTML='<div style=\"margin-bottom:6px\">Avg: <b>'+d.avg_kbps+' kbps</b> &middot; Peak: <b>'+d.max_kbps+' kbps</b> &middot; Burst: <b>'+d.burst_ratio+'x</b></div><svg width=\"100%\" height=\"105\" viewBox=\"0 0 600 105\"><polyline fill=\"none\" stroke=\"#38bdf8\" stroke-width=\"2.5\" points=\"'+pts+'\"/></svg>';}}"
-    h = h + "async function runApi(){if(!cur)return;const o=document.getElementById('out');o.textContent='Analyzing '+cur+'...';const r=await fetch('/api/'+tab+'?file='+encodeURIComponent(cur));const d=await r.json();renderViz(d);o.textContent=JSON.stringify(d,null,2);} loadFiles();</script></body></html>"
-    << h
+    $out := io.buffer()
+    _ := out.write_str("<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>xum Studio v")
+    _ := out.write_str(ev + "")
+    _ := out.write_str("</title><style>:root{--bg:#0b1120;--panel:#111c33;--line:#1e293b;--fg:#e2e8f0;--muted:#94a3b8;--accent:#38bdf8;--ok:#34d399;--warn:#fbbf24;--fail:#f43f5e}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 -apple-system,BlinkMacSystemFont,Inter,sans-serif}header{display:flex;justify-content:space-between;align-items:center;padding:14px 24px;border-bottom:1px solid var(--line);background:#0f172a}h1{margin:0;font-size:18px;letter-spacing:.3px}h1 span{color:var(--accent)}.badge{background:#172554;color:var(--accent);padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600}.pill{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;margin-right:8px}.PASS{background:#064e3b;color:var(--ok)}.WARN{background:#451a03;color:var(--warn)}.FAIL{background:#4c0519;color:var(--fail)}main{display:grid;grid-template-columns:270px 1fr;min-height:calc(100vh - 57px)}aside{border-right:1px solid var(--line);padding:16px;background:#0d1526}.file{padding:9px 12px;margin:4px 0;border-radius:8px;cursor:pointer;color:var(--fg);background:transparent;border:1px solid transparent;width:100%;text-align:left;font:inherit}.file:hover,.file.active{background:var(--panel);border-color:var(--accent)}.stage{padding:24px;display:flex;flex-direction:column;gap:14px}.tabs{display:flex;flex-wrap:wrap;gap:8px}.tab{padding:8px 14px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--fg);cursor:pointer;font-weight:600}.tab.active{background:var(--accent);color:#0b1120;border-color:var(--accent)}#viz{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;display:none}pre{margin:0;padding:16px;background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:auto;max-height:58vh;font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;color:#cbd5e1}</style></head><body><header><h1><span>xum</span> Media Studio v")
+    _ := out.write_str(ev + "")
+    _ := out.write_str("</h1><div class='badge'>")
+    _ := out.write_str(eg)
+    _ := out.write_str(" &middot; 173 MCP Tools</div></header><main><aside><div style='color:var(--muted);font-size:12px;margin-bottom:8px;text-transform:uppercase'>Workspace Media</div><div id='files'>Loading...</div></aside><section class='stage'><div class='tabs'><button class='tab active' onclick=\"setTab('probe',this)\">Probe</button><button class='tab' onclick=\"setTab('inspect',this)\">Box Tree &amp; GOP</button><button class='tab' onclick=\"setTab('bitrate',this)\">Bitrate SVG</button><button class='tab' onclick=\"setTab('audio-qc',this)\">Audio QC</button><button class='tab' onclick=\"setTab('key',this)\">Key &amp; Chroma</button><button class='tab' onclick=\"setTab('beats',this)\">BPM / Beats</button><button class='tab' onclick=\"setTab('anomalies',this)\">Anomalies</button></div><div id='viz'></div><pre id='out'>Select a media file on the left...</pre></section></main><script>let cur='',tab='probe';const PC=['C','C#','D','Eb','E','F','F#','G','Ab','A','Bb','B'];async function loadFiles(){const r=await fetch('/api/files');const d=await r.json();const el=document.getElementById('files');el.innerHTML='';d.files.forEach((f,i)=>{const b=document.createElement('button');b.className='file'+(i===0?' active':'');b.textContent=f;b.onclick=()=>{document.querySelectorAll('.file').forEach(x=>x.classList.remove('active'));b.classList.add('active');cur=f;runApi()};el.appendChild(b);if(i===0){cur=f;runApi()}});}function setTab(t,btn){tab=t;document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));btn.classList.add('active');runApi();}function renderViz(d){const v=document.getElementById('viz');v.style.display='none';v.innerHTML='';if(tab==='audio-qc'&&d.verdict){v.style.display='block';v.innerHTML='<span class=\"pill '+d.verdict+'\">'+d.verdict+'</span> LUFS: <b>'+d.integrated_lufs+'</b> &middot; TP: <b>'+d.true_peak_dbtp+' dBTP</b> &middot; Crest: <b>'+d.crest_factor_db+' dB</b> &middot; Phase: <b>'+d.phase_correlation+'</b> &middot; Clips: <b>'+d.clipped_runs+'</b>';}else if(tab==='key'&&d.chroma){v.style.display='block';let s='<div style=\"margin-bottom:8px\">Key: <b>'+d.key+'</b> ('+d.camelot+' / '+d.open_key+')</div><svg width=\"100%\" height=\"110\" viewBox=\"0 0 600 110\">';d.chroma.forEach((c,i)=>{const bh=Math.max(4,c*80);s+='<rect x=\"'+(i*50+6)+'\" y=\"'+(90-bh)+'\" width=\"36\" height=\"'+bh+'\" rx=\"4\" fill=\"#38bdf8\"/><text x=\"'+(i*50+24)+'\" y=\"106\" text-anchor=\"middle\" fill=\"#94a3b8\" font-size=\"11\">'+PC[i]+'</text>';});v.innerHTML=s+'</svg>';}else if(tab==='bitrate'&&d.windows&&d.windows.length){v.style.display='block';const mx=Math.max(1,...d.windows.map(w=>w.kbps));let pts='';d.windows.forEach((w,i)=>{const x=(i/Math.max(1,d.windows.length-1))*580+10;const y=95-(w.kbps/mx)*82;pts+=x+','+y+' ';});v.innerHTML='<div style=\"margin-bottom:6px\">Avg: <b>'+d.avg_kbps+' kbps</b> &middot; Peak: <b>'+d.max_kbps+' kbps</b> &middot; Burst: <b>'+d.burst_ratio+'x</b></div><svg width=\"100%\" height=\"105\" viewBox=\"0 0 600 105\"><polyline fill=\"none\" stroke=\"#38bdf8\" stroke-width=\"2.5\" points=\"'+pts+'\"/></svg>';}}async function runApi(){if(!cur)return;const o=document.getElementById('out');o.textContent='Analyzing '+cur+'...';const r=await fetch('/api/'+tab+'?file='+encodeURIComponent(cur));const d=await r.json();renderViz(d);o.textContent=JSON.stringify(d,null,2);}loadFiles();</script></body></html>")
+    << out.bytes()
 }
 
 fn handle_api_probe(full_path string) string {
@@ -380,12 +353,18 @@ pub fn serve_studio(opts &StudioOptions) int {
     gpu := hw.apple_device_name()
     html := build_studio_html(&ver, &gpu)
 
+    live.ignore_sigpipe()
     lfd := net.listen(addr + "") >>>
     println("xum studio v" + ver + ": serving '" + dir + "' at http://" + addr + "/ (Pure-Xu HTTP/1.1 + SVG Studio)")
 
     $served := 0
     while true {
-        cfd := net.accept(lfd) >>> (err) { <- }
+        cfd := net.accept(lfd) >>> (err) {
+            em := err.msg()
+            if strings.contains(&em, "closed") || strings.contains(&em, "invalid") { <- }
+            time.sleep(10 * 1000000)
+            ->
+        }
         _ := os.set_sock_timeout(cfd, 15000000000) >>> (e) {
             _ := e.msg()
             close_fd_st(cfd)

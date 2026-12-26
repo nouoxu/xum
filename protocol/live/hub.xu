@@ -1,5 +1,6 @@
 @"github.com/xulang-org/xum/protocol/live"
 
+#io
 #crypto/hmac
 #os
 #strconv
@@ -22,6 +23,7 @@ pub struct LiveClipResult {
 
 pub struct LiveSubQueue {
     pub pkts []LivePacket
+    pub head int
 }
 
 pub struct LiveSubscriber {
@@ -437,7 +439,8 @@ pub struct LiveHub {
     pub state chan HubState
 }
 
-pub fn new_hub() LiveHub {
+pub 
+fn new_hub() LiveHub {
     ch := chan HubState{cap: 1}
     ch <- HubState{
         next_sub_id: 1,
@@ -604,12 +607,22 @@ fn wake_notify(nch chan int) {
 fn sub_push_nonblock(qch chan LiveSubQueue, nch chan int, max_cap int, pkt &LivePacket) bool {
     $qb := <- qch
     $ok := false
-    if qb.pkts.len < max_cap {
+    if qb.head >= 32 && qb.head * 2 >= qb.pkts.len {
+        $comp := []LivePacket{}
+        comp.reserve(qb.pkts.len - qb.head + 1)
+        for ci in qb.head:qb.pkts.len {
+            comp.push(clone_packet(&qb.pkts[ci]))
+        }
+        qb.pkts = comp
+        qb.head = 0
+    }
+    qlen := qb.pkts.len - qb.head
+    if qlen < max_cap {
         qb.pkts.push(clone_packet(pkt))
         ok = true
     } else if pkt.kind == PKT_EOF {
         // Always deliver EOF sentinel by replacing the tail if full
-        if qb.pkts.len > 0 {
+        if qb.pkts.len > qb.head {
             qb.pkts[qb.pkts.len - 1] = clone_packet(pkt)
         } else {
             qb.pkts.push(clone_packet(pkt))
@@ -624,15 +637,23 @@ fn sub_push_nonblock(qch chan LiveSubQueue, nch chan int, max_cap int, pkt &Live
 pub fn (s &LiveSubHandle) recv() LivePacket {
     while true {
         $qb := <- s.q
-        if qb.pkts.len > 0 {
-            out := clone_packet(&qb.pkts[0])
-            $rest := []LivePacket{}
-            rest.reserve(qb.pkts.len - 1)
-            for i in 1:qb.pkts.len {
-                rest.push(clone_packet(&qb.pkts[i]))
+        if qb.head < qb.pkts.len {
+            hi := qb.head
+            out := clone_packet(&qb.pkts[hi])
+            qb.head += 1
+            if qb.head >= qb.pkts.len {
+                qb.pkts = []LivePacket{}
+                qb.head = 0
+            } else if qb.head >= 64 && qb.head * 2 >= qb.pkts.len {
+                $comp := []LivePacket{}
+                comp.reserve(qb.pkts.len - qb.head)
+                for i in qb.head:qb.pkts.len {
+                    comp.push(clone_packet(&qb.pkts[i]))
+                }
+                qb.pkts = comp
+                qb.head = 0
             }
-            qb.pkts = rest
-            $has_more := qb.pkts.len > 0
+            $has_more := qb.head < qb.pkts.len
             s.q <- qb
             if has_more { wake_notify(s.notify) }
             << out
@@ -715,6 +736,12 @@ pub fn (h &LiveHub) kick_stream(key string) bool {
             wake_notify(st.streams[idx].llhls_waiters[i])
         }
         st.streams[idx].llhls_waiters = []chan int{}
+        if st.streams[idx].subs.len == 0 {
+            st.streams[idx].gop_cache = []LivePacket{}
+            st.streams[idx].clip_ring = []LivePacket{}
+            st.streams[idx].cues = []LiveCueEvent{}
+            st.streams[idx].captions = []LiveCaption{}
+        }
     }
     h.state <- st
     << ok
@@ -801,8 +828,7 @@ pub fn (h &LiveHub) stream_info_json(key string) string {
 fn publish_packet_locked(st $&HubState, key string, pkt &LivePacket) {
     $idx := find_stream_idx(&st.streams, &key)
     if idx < 0 {
-        st.streams.push(empty_stream_state(key + ""))
-        idx = st.streams.len - 1
+        idx = get_or_alloc_stream(st, &key)
         st.streams[idx].active = true
     }
     t_now := now_ms()
@@ -1004,6 +1030,12 @@ pub fn (h &LiveHub) publish_stop(key string) {
             wake_notify(st.streams[idx].llhls_waiters[i])
         }
         st.streams[idx].llhls_waiters = []chan int{}
+        if st.streams[idx].subs.len == 0 {
+            st.streams[idx].gop_cache = []LivePacket{}
+            st.streams[idx].clip_ring = []LivePacket{}
+            st.streams[idx].cues = []LiveCueEvent{}
+            st.streams[idx].captions = []LiveCaption{}
+        }
     }
     for ci in 0:st.channels.len {
         if st.channels[ci].active_source == key &&
@@ -1045,7 +1077,7 @@ pub fn (h &LiveHub) try_subscribe_viewer(key string, buf_cap int) LiveSubHandle 
     sid := st.next_sub_id
     st.next_sub_id += 1
     qch := chan LiveSubQueue{cap: 1}
-    qch <- LiveSubQueue{pkts: []LivePacket{}}
+    qch <- LiveSubQueue{pkts: []LivePacket{}, head: 0}
     nch := chan int{cap: 1}
     $wait_k := false
     if st.streams[idx].active {
@@ -1095,7 +1127,7 @@ pub fn (h &LiveHub) subscribe(key string, buf_cap int) LiveSubHandle {
     sid := st.next_sub_id
     st.next_sub_id += 1
     qch := chan LiveSubQueue{cap: 1}
-    qch <- LiveSubQueue{pkts: []LivePacket{}}
+    qch <- LiveSubQueue{pkts: []LivePacket{}, head: 0}
     nch := chan int{cap: 1}
     $wait_k := false
     if st.streams[idx].active {
@@ -1150,7 +1182,7 @@ pub fn (h &LiveHub) unsubscribe(key string, sub_id int) {
             }
         }
         st.streams[idx].subs = kept
-        if !st.streams[idx].active && st.streams[idx].subs.len == 0 && st.streams[idx].session_id == 0 {
+        if !st.streams[idx].active && st.streams[idx].subs.len == 0 {
             st.streams[idx] = empty_stream_state("")
         }
     }
@@ -1184,20 +1216,20 @@ pub fn (h &LiveHub) subscriber_drops(key string, sub_id int) int {
 pub fn (h &LiveHub) stats_json() string {
     $st := <- h.state
     t_now := now_ms()
-    $out := "["
+    $out := io.buffer()
+    _ := out.write_str("[")
     $first := true
     for i in 0:st.streams.len {
         if st.streams[i].key.len == 0 { -> }
-        if !first { out = out + "," }
+        if !first { _ := out.write_str(",") }
         first = false
         item := stream_state_json(&st.streams[i], t_now)
-        out = out + item
+        _ := out.write_str(item + "")
     }
-    out = out + "]"
+    _ := out.write_str("]")
     h.state <- st
-    << out
+    << out.bytes()
 }
-
 pub fn (h &LiveHub) set_auth_token(tok string) {
     $st := <- h.state
     st.auth_token = tok + ""
@@ -1483,22 +1515,32 @@ pub fn (h &LiveHub) cues_json(key string) string {
         h.state <- st
         << "[]"
     }
-    $out := "["
+    $out := io.buffer()
+    _ := out.write_str("[")
     for i in 0:st.streams[idx].cues.len {
-        if i > 0 { out = out + "," }
+        if i > 0 { _ := out.write_str(",") }
         c := &st.streams[idx].cues[i]
-        out = out + "{\"id\":\"" + escape_cue_json(c.id + "") + "\"" +
-              ",\"type\":\"" + escape_cue_json(c.cue_type + "") + "\"" +
-              ",\"start_iso\":\"" + escape_cue_json(c.start_iso + "") + "\"" +
-              ",\"pts_ms\":" + strconv.itoa(c.pts_ms) +
-              ",\"duration\":" + format_cue_dur(c.duration_sec) +
-              ",\"data\":\"" + escape_cue_json(c.data + "") + "\"}"
+        _ := out.write_str("{\"id\":\"")
+        _ := out.write_str(escape_cue_json(c.id + ""))
+        _ := out.write_str("\"")
+        _ := out.write_str(",\"type\":\"")
+        _ := out.write_str(escape_cue_json(c.cue_type + ""))
+        _ := out.write_str("\"")
+        _ := out.write_str(",\"start_iso\":\"")
+        _ := out.write_str(escape_cue_json(c.start_iso + ""))
+        _ := out.write_str("\"")
+        _ := out.write_str(",\"pts_ms\":")
+        _ := out.write_str(strconv.itoa(c.pts_ms))
+        _ := out.write_str(",\"duration\":")
+        _ := out.write_str(format_cue_dur(c.duration_sec))
+        _ := out.write_str(",\"data\":\"")
+        _ := out.write_str(escape_cue_json(c.data + ""))
+        _ := out.write_str("\"}")
     }
-    out = out + "]"
+    _ := out.write_str("]")
     h.state <- st
-    << out
+    << out.bytes()
 }
-
 pub fn (h &LiveHub) get_daterange_tags(key string) []string {
     $st := <- h.state
     idx := find_stream_idx(&st.streams, &key)
@@ -1577,65 +1619,34 @@ pub fn (h &LiveHub) wait_llhls(key string, req_msn int, req_part int, timeout_ms
 }
 
 fn escape_prom_label(s string) string {
-    $out := ""
+    $out := io.buffer()
     for i in 0:s.len {
         c := s[i]
         ch := s[i:(i + 1)] + ""
         if c == 92 || c == 34 {
-            out = out + "\\" + ch
+            _ := out.write_str("\\")
+            _ := out.write_str(ch + "")
         } else if c == 10 {
-            out = out + "\\n"
+            _ := out.write_str("\\n")
         } else {
-            out = out + ch
+            _ := out.write_str(ch + "")
         }
     }
-    << out
+    << out.bytes()
 }
-
 pub fn (h &LiveHub) prometheus_metrics() string {
     $st := <- h.state
     $active_total := 0
     for i in 0:st.streams.len {
         if st.streams[i].active { active_total += 1 }
     }
-    $out := "# HELP xum_live_streams_active Number of currently active live ingest streams\n"
-    out = out + "# TYPE xum_live_streams_active gauge\n"
-    out = out + "xum_live_streams_active " + strconv.itoa(active_total) + "\n"
-    out = out + "# HELP xum_live_stream_active Whether a specific stream key is currently active (1/0)\n"
-    out = out + "# TYPE xum_live_stream_active gauge\n"
-    out = out + "# HELP xum_live_stream_subscribers Current number of active subscribers on the stream\n"
-    out = out + "# TYPE xum_live_stream_subscribers gauge\n"
-    out = out + "# HELP xum_live_stream_video_packets_total Total video packets ingested for stream\n"
-    out = out + "# TYPE xum_live_stream_video_packets_total counter\n"
-    out = out + "# HELP xum_live_stream_audio_packets_total Total audio packets ingested for stream\n"
-    out = out + "# TYPE xum_live_stream_audio_packets_total counter\n"
-    out = out + "# HELP xum_live_stream_video_bytes_total Total video bytes ingested for stream\n"
-    out = out + "# TYPE xum_live_stream_video_bytes_total counter\n"
-    out = out + "# HELP xum_live_stream_audio_bytes_total Total audio bytes ingested for stream\n"
-    out = out + "# TYPE xum_live_stream_audio_bytes_total counter\n"
-    out = out + "# HELP xum_live_stream_dropped_video_total Total video packets dropped on backpressure\n"
-    out = out + "# TYPE xum_live_stream_dropped_video_total counter\n"
-    out = out + "# HELP xum_live_stream_dropped_audio_total Total audio packets dropped on backpressure\n"
-    out = out + "# TYPE xum_live_stream_dropped_audio_total counter\n"
-    out = out + "# HELP xum_live_stream_gop_count_total Total GOPs ingested for stream\n"
-    out = out + "# TYPE xum_live_stream_gop_count_total counter\n"
-    out = out + "# HELP xum_live_stream_hls_msn Current LL-HLS media sequence number\n"
-    out = out + "# TYPE xum_live_stream_hls_msn gauge\n"
-    out = out + "# HELP xum_live_stream_hls_part Current LL-HLS partial chunk index (-1 before first part)\n"
-    out = out + "# TYPE xum_live_stream_hls_part gauge\n"
-    out = out + "# HELP xum_live_stream_kicked_total Total publisher sessions terminated via control API\n"
-    out = out + "# TYPE xum_live_stream_kicked_total counter\n"
-    out = out + "# HELP xum_live_stream_bitrate_kbps Current average ingest bitrate in kbps\n"
-    out = out + "# TYPE xum_live_stream_bitrate_kbps gauge\n"
-    out = out + "# HELP xum_live_stream_fps Current average video ingest frame rate\n"
-    out = out + "# TYPE xum_live_stream_fps gauge\n"
-    out = out + "# HELP xum_live_stream_gop_interval_ms Time elapsed between latest keyframes in ms\n"
-    out = out + "# TYPE xum_live_stream_gop_interval_ms gauge\n"
-    out = out + "# HELP xum_live_stream_stall_ms Milliseconds since last ingested packet for stream\n"
-    out = out + "# TYPE xum_live_stream_stall_ms gauge\n"
-    out = out + "# HELP xum_live_stream_healthy Whether active stream is receiving packets smoothly (1/0)\n"
-    out = out + "# TYPE xum_live_stream_healthy gauge\n"
+    $out := io.buffer()
+    _ := out.write_str("# HELP xum_live_streams_active Number of currently active live ingest streams\n# TYPE xum_live_streams_active gauge\n")
+    _ := out.write_str("xum_live_streams_active ")
+    _ := out.write_str(strconv.itoa(active_total))
+    _ := out.write_str("\n")
 
+    _ := out.write_str("# HELP xum_live_stream_active Whether a specific stream key is currently active (1/0)\n# TYPE xum_live_stream_active gauge\n# HELP xum_live_stream_subscribers Current number of active subscribers on the stream\n# TYPE xum_live_stream_subscribers gauge\n# HELP xum_live_stream_video_packets_total Total video packets ingested for stream\n# TYPE xum_live_stream_video_packets_total counter\n# HELP xum_live_stream_audio_packets_total Total audio packets ingested for stream\n# TYPE xum_live_stream_audio_packets_total counter\n# HELP xum_live_stream_video_bytes_total Total video bytes ingested for stream\n# TYPE xum_live_stream_video_bytes_total counter\n# HELP xum_live_stream_audio_bytes_total Total audio bytes ingested for stream\n# TYPE xum_live_stream_audio_bytes_total counter\n# HELP xum_live_stream_dropped_video_total Total video packets dropped on backpressure\n# TYPE xum_live_stream_dropped_video_total counter\n# HELP xum_live_stream_dropped_audio_total Total audio packets dropped on backpressure\n# TYPE xum_live_stream_dropped_audio_total counter\n# HELP xum_live_stream_gop_count_total Total GOPs ingested for stream\n# TYPE xum_live_stream_gop_count_total counter\n# HELP xum_live_stream_hls_msn Current LL-HLS media sequence number\n# TYPE xum_live_stream_hls_msn gauge\n# HELP xum_live_stream_hls_part Current LL-HLS partial chunk index (-1 before first part)\n# TYPE xum_live_stream_hls_part gauge\n# HELP xum_live_stream_kicked_total Total publisher sessions terminated via control API\n# TYPE xum_live_stream_kicked_total counter\n# HELP xum_live_stream_bitrate_kbps Current average ingest bitrate in kbps\n# TYPE xum_live_stream_bitrate_kbps gauge\n# HELP xum_live_stream_fps Current average video ingest frame rate\n# TYPE xum_live_stream_fps gauge\n# HELP xum_live_stream_gop_interval_ms Time elapsed between latest keyframes in ms\n# TYPE xum_live_stream_gop_interval_ms gauge\n# HELP xum_live_stream_stall_ms Milliseconds since last ingested packet for stream\n# TYPE xum_live_stream_stall_ms gauge\n# HELP xum_live_stream_healthy Whether active stream is receiving packets smoothly (1/0)\n# TYPE xum_live_stream_healthy gauge\n")
     cur_ms := now_ms()
     for i in 0:st.streams.len {
         if st.streams[i].key.len == 0 { -> }
@@ -1648,20 +1659,76 @@ pub fn (h &LiveHub) prometheus_metrics() string {
         kbps := (tot_b * 8) / el_ms
         fps_x10 := (st.streams[i].stats.video_pkts * 10000) / el_ms
         fps_str := strconv.itoa(fps_x10 / 10) + "." + strconv.itoa(fps_x10 % 10)
-        out = out + "xum_live_stream_active" + lbl + " " + strconv.itoa(act_v) + "\n"
-        out = out + "xum_live_stream_subscribers" + lbl + " " + strconv.itoa(st.streams[i].subs.len) + "\n"
-        out = out + "xum_live_stream_video_packets_total" + lbl + " " + strconv.itoa(st.streams[i].stats.video_pkts) + "\n"
-        out = out + "xum_live_stream_audio_packets_total" + lbl + " " + strconv.itoa(st.streams[i].stats.audio_pkts) + "\n"
-        out = out + "xum_live_stream_video_bytes_total" + lbl + " " + strconv.itoa(st.streams[i].stats.video_bytes) + "\n"
-        out = out + "xum_live_stream_audio_bytes_total" + lbl + " " + strconv.itoa(st.streams[i].stats.audio_bytes) + "\n"
-        out = out + "xum_live_stream_dropped_video_total" + lbl + " " + strconv.itoa(st.streams[i].stats.dropped_video) + "\n"
-        out = out + "xum_live_stream_dropped_audio_total" + lbl + " " + strconv.itoa(st.streams[i].stats.dropped_audio) + "\n"
-        out = out + "xum_live_stream_gop_count_total" + lbl + " " + strconv.itoa(st.streams[i].stats.gop_count) + "\n"
-        out = out + "xum_live_stream_hls_msn" + lbl + " " + strconv.itoa(st.streams[i].hls_msn) + "\n"
-        out = out + "xum_live_stream_hls_part" + lbl + " " + strconv.itoa(st.streams[i].hls_part) + "\n"
-        out = out + "xum_live_stream_kicked_total" + lbl + " " + strconv.itoa(st.streams[i].kicked_total) + "\n"
-        out = out + "xum_live_stream_bitrate_kbps" + lbl + " " + strconv.itoa(kbps) + "\n"
-        out = out + "xum_live_stream_fps" + lbl + " " + fps_str + "\n"
+        _ := out.write_str("xum_live_stream_active")
+        _ := out.write_str(lbl + "")
+        _ := out.write_str(" ")
+        _ := out.write_str(strconv.itoa(act_v))
+        _ := out.write_str("\n")
+        _ := out.write_str("xum_live_stream_subscribers")
+        _ := out.write_str(lbl + "")
+        _ := out.write_str(" ")
+        _ := out.write_str(strconv.itoa(st.streams[i].subs.len))
+        _ := out.write_str("\n")
+        _ := out.write_str("xum_live_stream_video_packets_total")
+        _ := out.write_str(lbl + "")
+        _ := out.write_str(" ")
+        _ := out.write_str(strconv.itoa(st.streams[i].stats.video_pkts))
+        _ := out.write_str("\n")
+        _ := out.write_str("xum_live_stream_audio_packets_total")
+        _ := out.write_str(lbl + "")
+        _ := out.write_str(" ")
+        _ := out.write_str(strconv.itoa(st.streams[i].stats.audio_pkts))
+        _ := out.write_str("\n")
+        _ := out.write_str("xum_live_stream_video_bytes_total")
+        _ := out.write_str(lbl + "")
+        _ := out.write_str(" ")
+        _ := out.write_str(strconv.itoa(st.streams[i].stats.video_bytes))
+        _ := out.write_str("\n")
+        _ := out.write_str("xum_live_stream_audio_bytes_total")
+        _ := out.write_str(lbl + "")
+        _ := out.write_str(" ")
+        _ := out.write_str(strconv.itoa(st.streams[i].stats.audio_bytes))
+        _ := out.write_str("\n")
+        _ := out.write_str("xum_live_stream_dropped_video_total")
+        _ := out.write_str(lbl + "")
+        _ := out.write_str(" ")
+        _ := out.write_str(strconv.itoa(st.streams[i].stats.dropped_video))
+        _ := out.write_str("\n")
+        _ := out.write_str("xum_live_stream_dropped_audio_total")
+        _ := out.write_str(lbl + "")
+        _ := out.write_str(" ")
+        _ := out.write_str(strconv.itoa(st.streams[i].stats.dropped_audio))
+        _ := out.write_str("\n")
+        _ := out.write_str("xum_live_stream_gop_count_total")
+        _ := out.write_str(lbl + "")
+        _ := out.write_str(" ")
+        _ := out.write_str(strconv.itoa(st.streams[i].stats.gop_count))
+        _ := out.write_str("\n")
+        _ := out.write_str("xum_live_stream_hls_msn")
+        _ := out.write_str(lbl + "")
+        _ := out.write_str(" ")
+        _ := out.write_str(strconv.itoa(st.streams[i].hls_msn))
+        _ := out.write_str("\n")
+        _ := out.write_str("xum_live_stream_hls_part")
+        _ := out.write_str(lbl + "")
+        _ := out.write_str(" ")
+        _ := out.write_str(strconv.itoa(st.streams[i].hls_part))
+        _ := out.write_str("\n")
+        _ := out.write_str("xum_live_stream_kicked_total")
+        _ := out.write_str(lbl + "")
+        _ := out.write_str(" ")
+        _ := out.write_str(strconv.itoa(st.streams[i].kicked_total))
+        _ := out.write_str("\n")
+        _ := out.write_str("xum_live_stream_bitrate_kbps")
+        _ := out.write_str(lbl + "")
+        _ := out.write_str(" ")
+        _ := out.write_str(strconv.itoa(kbps))
+        _ := out.write_str("\n")
+        _ := out.write_str("xum_live_stream_fps")
+        _ := out.write_str(lbl + "")
+        _ := out.write_str(" ")
+        _ := out.write_str(fps_str + "")
+        _ := out.write_str("\n")
         $stall_ms := 0
         if st.streams[i].active && st.streams[i].last_pkt_ms > 0 {
             stall_ms = cur_ms - st.streams[i].last_pkt_ms
@@ -1669,14 +1736,25 @@ pub fn (h &LiveHub) prometheus_metrics() string {
         }
         $healthy_v := 0
         if st.streams[i].active && stall_ms < 3000 { healthy_v = 1 }
-        out = out + "xum_live_stream_gop_interval_ms" + lbl + " " + strconv.itoa(st.streams[i].gop_interval_ms) + "\n"
-        out = out + "xum_live_stream_stall_ms" + lbl + " " + strconv.itoa(stall_ms) + "\n"
-        out = out + "xum_live_stream_healthy" + lbl + " " + strconv.itoa(healthy_v) + "\n"
+        _ := out.write_str("xum_live_stream_gop_interval_ms")
+        _ := out.write_str(lbl + "")
+        _ := out.write_str(" ")
+        _ := out.write_str(strconv.itoa(st.streams[i].gop_interval_ms))
+        _ := out.write_str("\n")
+        _ := out.write_str("xum_live_stream_stall_ms")
+        _ := out.write_str(lbl + "")
+        _ := out.write_str(" ")
+        _ := out.write_str(strconv.itoa(stall_ms))
+        _ := out.write_str("\n")
+        _ := out.write_str("xum_live_stream_healthy")
+        _ := out.write_str(lbl + "")
+        _ := out.write_str(" ")
+        _ := out.write_str(strconv.itoa(healthy_v))
+        _ := out.write_str("\n")
     }
     h.state <- st
-    << out
+    << out.bytes()
 }
-
 pub fn (h &LiveHub) poll_health_alerts(stall_threshold_ms int) []StreamHealthAlert {
     $thr := stall_threshold_ms
     if thr <= 0 { thr = 3000 }
@@ -1759,8 +1837,7 @@ pub fn (h &LiveHub) switch_channel(channel string, source string, fallback strin
     $st := <- h.state
     $ch_idx := find_stream_idx(&st.streams, &channel)
     if ch_idx < 0 {
-        st.streams.push(empty_stream_state(channel + ""))
-        ch_idx = st.streams.len - 1
+        ch_idx = get_or_alloc_stream($&st, &channel)
     }
     st.streams[ch_idx].active = true
     st.streams[ch_idx].kicked = false
@@ -1941,26 +2018,39 @@ pub fn (h &LiveHub) close_channel(channel string) bool {
 
 pub fn (h &LiveHub) channels_json() string {
     $st := <- h.state
-    $out := "["
+    $out := io.buffer()
+    _ := out.write_str("[")
     for i in 0:st.channels.len {
-        if i > 0 { out = out + "," }
+        if i > 0 { _ := out.write_str(",") }
         r := &st.channels[i]
         $w_s := "false"
         if r.waiting_cut_key { w_s = "true" }
-        out = out + "{\"channel\":\"" + escape_cue_json(r.channel + "") + "\"" +
-              ",\"active_source\":\"" + escape_cue_json(r.active_source + "") + "\"" +
-              ",\"fallback_source\":\"" + escape_cue_json(r.fallback_source + "") + "\"" +
-              ",\"pending_source\":\"" + escape_cue_json(r.pending_source + "") + "\"" +
-              ",\"waiting_keyframe\":" + w_s +
-              ",\"switch_gen\":" + strconv.itoa(r.switch_gen) +
-              ",\"cuts_total\":" + strconv.itoa(r.cuts_total) +
-              ",\"last_out_dts_ms\":" + strconv.itoa(r.last_out_dts_ms) + "}"
+        _ := out.write_str("{\"channel\":\"")
+        _ := out.write_str(escape_cue_json(r.channel + ""))
+        _ := out.write_str("\"")
+        _ := out.write_str(",\"active_source\":\"")
+        _ := out.write_str(escape_cue_json(r.active_source + ""))
+        _ := out.write_str("\"")
+        _ := out.write_str(",\"fallback_source\":\"")
+        _ := out.write_str(escape_cue_json(r.fallback_source + ""))
+        _ := out.write_str("\"")
+        _ := out.write_str(",\"pending_source\":\"")
+        _ := out.write_str(escape_cue_json(r.pending_source + ""))
+        _ := out.write_str("\"")
+        _ := out.write_str(",\"waiting_keyframe\":")
+        _ := out.write_str(w_s)
+        _ := out.write_str(",\"switch_gen\":")
+        _ := out.write_str(strconv.itoa(r.switch_gen))
+        _ := out.write_str(",\"cuts_total\":")
+        _ := out.write_str(strconv.itoa(r.cuts_total))
+        _ := out.write_str(",\"last_out_dts_ms\":")
+        _ := out.write_str(strconv.itoa(r.last_out_dts_ms))
+        _ := out.write_str("}")
     }
-    out = out + "]"
+    _ := out.write_str("]")
     h.state <- st
-    << out
+    << out.bytes()
 }
-
 fn pad2_i(v int) string {
     if v < 10 { << "0" + strconv.itoa(v) }
     << strconv.itoa(v)
@@ -2050,35 +2140,51 @@ pub fn (h &LiveHub) captions_json(key string) string {
         h.state <- st
         << "[]"
     }
-    $out := "["
+    $out := io.buffer()
+    _ := out.write_str("[")
     for i in 0:st.streams[idx].captions.len {
-        if i > 0 { out = out + "," }
+        if i > 0 { _ := out.write_str(",") }
         c := &st.streams[idx].captions[i]
-        out = out + "{\"id\":\"" + escape_cue_json(c.id + "") + "\"" +
-              ",\"start_ms\":" + strconv.itoa(c.start_ms) +
-              ",\"end_ms\":" + strconv.itoa(c.end_ms) +
-              ",\"lang\":\"" + escape_cue_json(c.lang + "") + "\"" +
-              ",\"text\":\"" + escape_cue_json(c.text + "") + "\"}"
+        _ := out.write_str("{\"id\":\"")
+        _ := out.write_str(escape_cue_json(c.id + ""))
+        _ := out.write_str("\"")
+        _ := out.write_str(",\"start_ms\":")
+        _ := out.write_str(strconv.itoa(c.start_ms))
+        _ := out.write_str(",\"end_ms\":")
+        _ := out.write_str(strconv.itoa(c.end_ms))
+        _ := out.write_str(",\"lang\":\"")
+        _ := out.write_str(escape_cue_json(c.lang + ""))
+        _ := out.write_str("\"")
+        _ := out.write_str(",\"text\":\"")
+        _ := out.write_str(escape_cue_json(c.text + ""))
+        _ := out.write_str("\"}")
     }
-    out = out + "]"
+    _ := out.write_str("]")
     h.state <- st
-    << out
+    << out.bytes()
 }
-
 pub fn (h &LiveHub) webvtt_text(key string) string {
     $st := <- h.state
     idx := find_stream_idx(&st.streams, &key)
-    $out := "WEBVTT\n\n"
+    $out := io.buffer()
+    _ := out.write_str("WEBVTT\n\n")
     if idx >= 0 {
         for i in 0:st.streams[idx].captions.len {
             c := &st.streams[idx].captions[i]
-            out = out + fmt_vtt_ts(c.start_ms) + " --> " + fmt_vtt_ts(c.end_ms) + "\n" + c.text + "\n\n"
+            $txt := c.text + ""
+            txt = strings.replace_all(&txt, "\r", " ")
+            txt = strings.replace_all(&txt, "\n", " ")
+            _ := out.write_str(fmt_vtt_ts(c.start_ms))
+            _ := out.write_str(" --> ")
+            _ := out.write_str(fmt_vtt_ts(c.end_ms))
+            _ := out.write_str("\n")
+            _ := out.write_str(txt + "")
+            _ := out.write_str("\n\n")
         }
     }
     h.state <- st
-    << out
+    << out.bytes()
 }
-
 pub fn (h &LiveHub) add_transcode(key string, specs string) int {
     $st := <- h.state
     tid := st.next_tc_id
@@ -2718,26 +2824,36 @@ pub fn (h &LiveHub) update_playout_progress(key string, idx int, fpath string, t
 
 pub fn (h &LiveHub) playouts_json() string {
     $st := <- h.state
-    $out := "["
+    $out := io.buffer()
+    _ := out.write_str("[")
     for i in 0:st.playout_states.len {
         p := &st.playout_states[i]
-        if i > 0 { out = out + "," }
+        if i > 0 { _ := out.write_str(",") }
         $acts := "false"
         if p.active { acts = "true" }
         $lps := "false"
         if p.loop { lps = "true" }
-        out = out + "{\"key\":\"" + json_escape(&p.key) + "\",\"active\":" + acts +
-              ",\"current_idx\":" + strconv.itoa(p.current_idx) +
-              ",\"current_file\":\"" + json_escape(&p.current_file) + "\"" +
-              ",\"total_items\":" + strconv.itoa(p.total_items) +
-              ",\"loop\":" + lps +
-              ",\"items_played\":" + strconv.itoa(p.items_played) + "}"
+        _ := out.write_str("{\"key\":\"")
+        _ := out.write_str(json_escape(&p.key))
+        _ := out.write_str("\",\"active\":")
+        _ := out.write_str(acts + "")
+        _ := out.write_str(",\"current_idx\":")
+        _ := out.write_str(strconv.itoa(p.current_idx))
+        _ := out.write_str(",\"current_file\":\"")
+        _ := out.write_str(json_escape(&p.current_file))
+        _ := out.write_str("\"")
+        _ := out.write_str(",\"total_items\":")
+        _ := out.write_str(strconv.itoa(p.total_items))
+        _ := out.write_str(",\"loop\":")
+        _ := out.write_str(lps)
+        _ := out.write_str(",\"items_played\":")
+        _ := out.write_str(strconv.itoa(p.items_played))
+        _ := out.write_str("}")
     }
-    out = out + "]"
+    _ := out.write_str("]")
     h.state <- st
-    << out
+    << out.bytes()
 }
-
 pub fn (h &LiveHub) add_overlay(output string, source string, text string, ticker string,
                                 logo_path string, logo_pos string, show_tc bool, visible bool,
                                 width int, height int, kbps int) int {
@@ -3134,23 +3250,33 @@ pub fn (h &LiveHub) update_record_progress(key string, path string, vframes int,
 
 pub fn (h &LiveHub) records_json() string {
     $st := <- h.state
-    $out := "["
+    $out := io.buffer()
+    _ := out.write_str("[")
     for i in 0:st.record_states.len {
         r := &st.record_states[i]
-        if i > 0 { out = out + "," }
+        if i > 0 { _ := out.write_str(",") }
         $acts := "false"
         if r.active { acts = "true" }
-        out = out + "{\"key\":\"" + json_escape(&r.key) + "\",\"active\":" + acts +
-              ",\"path\":\"" + json_escape(&r.path) + "\",\"segment_sec\":" + strconv.itoa(r.segment_sec) +
-              ",\"video_frames\":" + strconv.itoa(r.video_frames) +
-              ",\"audio_frames\":" + strconv.itoa(r.audio_frames) +
-              ",\"started_ms\":" + strconv.itoa(r.started_ms) + "}"
+        _ := out.write_str("{\"key\":\"")
+        _ := out.write_str(json_escape(&r.key))
+        _ := out.write_str("\",\"active\":")
+        _ := out.write_str(acts + "")
+        _ := out.write_str(",\"path\":\"")
+        _ := out.write_str(json_escape(&r.path))
+        _ := out.write_str("\",\"segment_sec\":")
+        _ := out.write_str(strconv.itoa(r.segment_sec))
+        _ := out.write_str(",\"video_frames\":")
+        _ := out.write_str(strconv.itoa(r.video_frames))
+        _ := out.write_str(",\"audio_frames\":")
+        _ := out.write_str(strconv.itoa(r.audio_frames))
+        _ := out.write_str(",\"started_ms\":")
+        _ := out.write_str(strconv.itoa(r.started_ms))
+        _ := out.write_str("}")
     }
-    out = out + "]"
+    _ := out.write_str("]")
     h.state <- st
-    << out
+    << out.bytes()
 }
-
 pub fn (h &LiveHub) get_stream_recent_audio_packets(key string, max_pkts int) []LivePacket {
     $st := <- h.state
     idx := find_stream_idx(&st.streams, &key)
@@ -3275,24 +3401,38 @@ pub fn (h &LiveHub) update_ad_break_state(id int, ad_stream string, state string
 
 pub fn (h &LiveHub) ad_breaks_json() string {
     $st := <- h.state
-    $out := "["
+    $out := io.buffer()
+    _ := out.write_str("[")
     for i in 0:st.ad_states.len {
         a := &st.ad_states[i]
-        if i > 0 { out = out + "," }
-        out = out + "{\"id\":" + strconv.itoa(a.id) +
-              ",\"channel\":\"" + json_escape(&a.channel) + "\"" +
-              ",\"ad_stream\":\"" + json_escape(&a.ad_stream) + "\"" +
-              ",\"ad_file\":\"" + json_escape(&a.ad_file) + "\"" +
-              ",\"return_source\":\"" + json_escape(&a.return_source) + "\"" +
-              ",\"state\":\"" + json_escape(&a.state) + "\"" +
-              ",\"started_ms\":" + strconv.itoa(a.started_ms) +
-              ",\"finished_ms\":" + strconv.itoa(a.finished_ms) + "}"
+        if i > 0 { _ := out.write_str(",") }
+        _ := out.write_str("{\"id\":")
+        _ := out.write_str(strconv.itoa(a.id))
+        _ := out.write_str(",\"channel\":\"")
+        _ := out.write_str(json_escape(&a.channel))
+        _ := out.write_str("\"")
+        _ := out.write_str(",\"ad_stream\":\"")
+        _ := out.write_str(json_escape(&a.ad_stream))
+        _ := out.write_str("\"")
+        _ := out.write_str(",\"ad_file\":\"")
+        _ := out.write_str(json_escape(&a.ad_file))
+        _ := out.write_str("\"")
+        _ := out.write_str(",\"return_source\":\"")
+        _ := out.write_str(json_escape(&a.return_source))
+        _ := out.write_str("\"")
+        _ := out.write_str(",\"state\":\"")
+        _ := out.write_str(json_escape(&a.state))
+        _ := out.write_str("\"")
+        _ := out.write_str(",\"started_ms\":")
+        _ := out.write_str(strconv.itoa(a.started_ms))
+        _ := out.write_str(",\"finished_ms\":")
+        _ := out.write_str(strconv.itoa(a.finished_ms))
+        _ := out.write_str("}")
     }
-    out = out + "]"
+    _ := out.write_str("]")
     h.state <- st
-    << out
+    << out.bytes()
 }
-
 pub fn (h &LiveHub) inspect_gop_json(key string) string {
     $st := <- h.state
     idx := find_stream_idx(&st.streams, &key)
@@ -3387,7 +3527,7 @@ pub fn (h &LiveHub) inspect_gop_json(key string) string {
     if has_b { bs = "true" }
     gop_iv := s.gop_interval_ms
     h.state <- st
-    << "{\"ok\":true,\"stream\":\"" + key + "\"" +
+    << "{\"ok\":true,\"stream\":\"" + json_escape(&key) + "\"" +
        ",\"video_frames\":" + strconv.itoa(v_frames) +
        ",\"audio_frames\":" + strconv.itoa(a_frames) +
        ",\"gop_dur_ms\":" + strconv.itoa(gop_dur) +
@@ -3666,24 +3806,29 @@ pub fn (h &LiveHub) get_scene_actions(name string) []string {
 
 pub fn (h &LiveHub) scenes_json() string {
     $st := <- h.state
-    $out := "["
+    $out := io.buffer()
+    _ := out.write_str("[")
     for i in 0:st.scenes.len {
         sc := &st.scenes[i]
-        if i > 0 { out = out + "," }
+        if i > 0 { _ := out.write_str(",") }
         $acts := "["
         for j in 0:sc.actions.len {
             if j > 0 { acts = acts + "," }
             acts = acts + "\"" + json_escape(&sc.actions[j]) + "\""
         }
         acts = acts + "]"
-        out = out + "{\"name\":\"" + json_escape(&sc.name) + "\",\"actions\":" + acts +
-              ",\"runs\":" + strconv.itoa(sc.runs) + "}"
+        _ := out.write_str("{\"name\":\"")
+        _ := out.write_str(json_escape(&sc.name))
+        _ := out.write_str("\",\"actions\":")
+        _ := out.write_str(acts + "")
+        _ := out.write_str(",\"runs\":")
+        _ := out.write_str(strconv.itoa(sc.runs))
+        _ := out.write_str("}")
     }
-    out = out + "]"
+    _ := out.write_str("]")
     h.state <- st
-    << out
+    << out.bytes()
 }
-
 pub fn (h &LiveHub) add_watchdog(channel string, primary string, fallback string,
                                  check_black bool, check_freeze bool, check_silence bool,
                                  threshold int, auto_recover bool) int {
@@ -3779,24 +3924,37 @@ pub fn (h &LiveHub) update_watchdog_state(channel string, state string, fail_str
 
 pub fn (h &LiveHub) watchdogs_json() string {
     $st := <- h.state
-    $out := "["
+    $out := io.buffer()
+    _ := out.write_str("[")
     for i in 0:st.wd_states.len {
         w := &st.wd_states[i]
-        if i > 0 { out = out + "," }
+        if i > 0 { _ := out.write_str(",") }
         $acts := "false"
         if w.active { acts = "true" }
-        out = out + "{\"channel\":\"" + json_escape(&w.channel) + "\",\"primary\":\"" + json_escape(&w.primary) +
-              "\",\"fallback\":\"" + json_escape(&w.fallback) + "\",\"active\":" + acts +
-              ",\"state\":\"" + json_escape(&w.state) + "\",\"fail_streak\":" + strconv.itoa(w.fail_streak) +
-              ",\"ok_streak\":" + strconv.itoa(w.ok_streak) +
-              ",\"failovers\":" + strconv.itoa(w.failovers) +
-              ",\"last_reason\":\"" + json_escape(&w.last_reason) + "\"}"
+        _ := out.write_str("{\"channel\":\"")
+        _ := out.write_str(json_escape(&w.channel))
+        _ := out.write_str("\",\"primary\":\"")
+        _ := out.write_str(json_escape(&w.primary))
+        _ := out.write_str("\",\"fallback\":\"")
+        _ := out.write_str(json_escape(&w.fallback))
+        _ := out.write_str("\",\"active\":")
+        _ := out.write_str(acts)
+        _ := out.write_str(",\"state\":\"")
+        _ := out.write_str(json_escape(&w.state))
+        _ := out.write_str("\",\"fail_streak\":")
+        _ := out.write_str(strconv.itoa(w.fail_streak))
+        _ := out.write_str(",\"ok_streak\":")
+        _ := out.write_str(strconv.itoa(w.ok_streak))
+        _ := out.write_str(",\"failovers\":")
+        _ := out.write_str(strconv.itoa(w.failovers))
+        _ := out.write_str(",\"last_reason\":\"")
+        _ := out.write_str(json_escape(&w.last_reason))
+        _ := out.write_str("\"}")
     }
-    out = out + "]"
+    _ := out.write_str("]")
     h.state <- st
-    << out
+    << out.bytes()
 }
-
 pub fn (h &LiveHub) execute_live_action(raw_act &string) bool {
     act := strings.trim_space(raw_act)
     if act.len == 0 { << false }
@@ -3947,26 +4105,37 @@ pub fn (h &LiveHub) pop_due_schedules() []LiveScheduleItem {
 
 pub fn (h &LiveHub) schedules_json() string {
     $st := <- h.state
-    $out := "["
+    $out := io.buffer()
+    _ := out.write_str("[")
     for i in 0:st.schedules.len {
         s := &st.schedules[i]
-        if i > 0 { out = out + "," }
+        if i > 0 { _ := out.write_str(",") }
         $acts := "false"
         if s.active { acts = "true" }
-        out = out + "{\"id\":" + strconv.itoa(s.id) +
-              ",\"name\":\"" + json_escape(&s.name) + "\"" +
-              ",\"action\":\"" + json_escape(&s.action) + "\"" +
-              ",\"run_at_ms\":" + strconv.itoa(s.run_at_ms) +
-              ",\"interval_ms\":" + strconv.itoa(s.interval_ms) +
-              ",\"remaining\":" + strconv.itoa(s.remaining) +
-              ",\"runs\":" + strconv.itoa(s.runs) +
-              ",\"active\":" + acts + "}"
+        _ := out.write_str("{\"id\":")
+        _ := out.write_str(strconv.itoa(s.id))
+        _ := out.write_str(",\"name\":\"")
+        _ := out.write_str(json_escape(&s.name))
+        _ := out.write_str("\"")
+        _ := out.write_str(",\"action\":\"")
+        _ := out.write_str(json_escape(&s.action))
+        _ := out.write_str("\"")
+        _ := out.write_str(",\"run_at_ms\":")
+        _ := out.write_str(strconv.itoa(s.run_at_ms))
+        _ := out.write_str(",\"interval_ms\":")
+        _ := out.write_str(strconv.itoa(s.interval_ms))
+        _ := out.write_str(",\"remaining\":")
+        _ := out.write_str(strconv.itoa(s.remaining))
+        _ := out.write_str(",\"runs\":")
+        _ := out.write_str(strconv.itoa(s.runs))
+        _ := out.write_str(",\"active\":")
+        _ := out.write_str(acts)
+        _ := out.write_str("}")
     }
-    out = out + "]"
+    _ := out.write_str("]")
     h.state <- st
-    << out
+    << out.bytes()
 }
-
 fn xml_escape_str(s &string) string {
     $out := ""
     for i in 0:s.len {
@@ -4033,28 +4202,41 @@ pub fn (h &LiveHub) set_epg_program(channel string, title string, category strin
 
 pub fn (h &LiveHub) epg_json(channel string) string {
     $st := <- h.state
-    $out := "["
+    $out := io.buffer()
+    _ := out.write_str("[")
     $cnt := 0
     for i in 0:st.epg_items.len {
         p := &st.epg_items[i]
         if channel.len > 0 && p.channel != channel { -> }
-        if cnt > 0 { out = out + "," }
+        if cnt > 0 { _ := out.write_str(",") }
         cnt += 1
-        out = out + "{\"channel\":\"" + json_escape(&p.channel) + "\"" +
-              ",\"title\":\"" + json_escape(&p.title) + "\"" +
-              ",\"category\":\"" + json_escape(&p.category) + "\"" +
-              ",\"description\":\"" + json_escape(&p.description) + "\"" +
-              ",\"start\":\"" + json_escape(&p.start_iso) + "\"" +
-              ",\"end\":\"" + json_escape(&p.end_iso) + "\"}"
+        _ := out.write_str("{\"channel\":\"")
+        _ := out.write_str(json_escape(&p.channel))
+        _ := out.write_str("\"")
+        _ := out.write_str(",\"title\":\"")
+        _ := out.write_str(json_escape(&p.title))
+        _ := out.write_str("\"")
+        _ := out.write_str(",\"category\":\"")
+        _ := out.write_str(json_escape(&p.category))
+        _ := out.write_str("\"")
+        _ := out.write_str(",\"description\":\"")
+        _ := out.write_str(json_escape(&p.description))
+        _ := out.write_str("\"")
+        _ := out.write_str(",\"start\":\"")
+        _ := out.write_str(json_escape(&p.start_iso))
+        _ := out.write_str("\"")
+        _ := out.write_str(",\"end\":\"")
+        _ := out.write_str(json_escape(&p.end_iso))
+        _ := out.write_str("\"}")
     }
-    out = out + "]"
+    _ := out.write_str("]")
     h.state <- st
-    << out
+    << out.bytes()
 }
-
 pub fn (h &LiveHub) epg_xmltv() string {
     $st := <- h.state
-    $out := "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<tv generator-info-name=\"xum\">\n"
+    $out := io.buffer()
+    _ := out.write_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<tv generator-info-name=\"xum\">\n")
     $ch_ids := []string{}
     for i in 0:st.epg_items.len {
         c := st.epg_items[i].channel + ""
@@ -4068,24 +4250,39 @@ pub fn (h &LiveHub) epg_xmltv() string {
     }
     for i in 0:ch_ids.len {
         cid := xml_escape_str(&ch_ids[i])
-        out = out + "  <channel id=\"" + cid + "\"><display-name>" + cid + "</display-name></channel>\n"
+        _ := out.write_str("  <channel id=\"")
+        _ := out.write_str(cid + "")
+        _ := out.write_str("\"><display-name>")
+        _ := out.write_str(cid + "")
+        _ := out.write_str("</display-name></channel>\n")
     }
     for i in 0:st.epg_items.len {
         p := &st.epg_items[i]
         cid := xml_escape_str(&p.channel)
         st_t := iso_to_xmltv_time(&p.start_iso)
         en_t := iso_to_xmltv_time(&p.end_iso)
-        out = out + "  <programme start=\"" + st_t + "\" stop=\"" + en_t + "\" channel=\"" + cid + "\">\n" +
-              "    <title>" + xml_escape_str(&p.title) + "</title>\n" +
-              "    <desc>" + xml_escape_str(&p.description) + "</desc>\n" +
-              "    <category>" + xml_escape_str(&p.category) + "</category>\n" +
-              "  </programme>\n"
+        _ := out.write_str("  <programme start=\"")
+        _ := out.write_str(st_t + "")
+        _ := out.write_str("\" stop=\"")
+        _ := out.write_str(en_t + "")
+        _ := out.write_str("\" channel=\"")
+        _ := out.write_str(cid + "")
+        _ := out.write_str("\">\n")
+        _ := out.write_str("    <title>")
+        _ := out.write_str(xml_escape_str(&p.title))
+        _ := out.write_str("</title>\n")
+        _ := out.write_str("    <desc>")
+        _ := out.write_str(xml_escape_str(&p.description))
+        _ := out.write_str("</desc>\n")
+        _ := out.write_str("    <category>")
+        _ := out.write_str(xml_escape_str(&p.category))
+        _ := out.write_str("</category>\n")
+        _ := out.write_str("  </programme>\n")
     }
-    out = out + "</tv>\n"
+    _ := out.write_str("</tv>\n")
     h.state <- st
-    << out
+    << out.bytes()
 }
-
 pub fn (h &LiveHub) add_allowed_referer(dom string) {
     t := strings.to_lower(&strings.trim_space(&dom))
     if t.len == 0 { << }
@@ -4239,19 +4436,30 @@ pub fn (h &LiveHub) avatar_ctrl_json(c &AvatarCtrl) string {
 
 pub fn (h &LiveHub) avatar_ctrls_json() string {
     $st := <- h.state
-    $out := "["
+    $out := io.buffer()
+    _ := out.write_str("[")
     for i in 0:st.avatar_ctrls.len {
-        if i > 0 { out = out + "," }
+        if i > 0 { _ := out.write_str(",") }
         c := &st.avatar_ctrls[i]
-        out = out + "{\"key\":\"" + json_escape(&c.key) +
-            "\",\"emotion\":\"" + json_escape(&c.emotion) +
-            "\",\"bg\":\"" + json_escape(&c.bg) +
-            "\",\"yaw_deg\":" + strconv.itoa(c.yaw_deg) +
-            ",\"pitch_deg\":" + strconv.itoa(c.pitch_deg) +
-            ",\"jaw_pct\":" + strconv.itoa(c.jaw_pct) +
-            ",\"smile_pct\":" + strconv.itoa(c.smile_pct) +
-            ",\"version\":" + strconv.itoa(c.version) + "}"
+        _ := out.write_str("{\"key\":\"")
+        _ := out.write_str(json_escape(&c.key))
+        _ := out.write_str("\",\"emotion\":\"")
+        _ := out.write_str(json_escape(&c.emotion))
+        _ := out.write_str("\",\"bg\":\"")
+        _ := out.write_str(json_escape(&c.bg))
+        _ := out.write_str("\",\"yaw_deg\":")
+        _ := out.write_str(strconv.itoa(c.yaw_deg))
+        _ := out.write_str(",\"pitch_deg\":")
+        _ := out.write_str(strconv.itoa(c.pitch_deg))
+        _ := out.write_str(",\"jaw_pct\":")
+        _ := out.write_str(strconv.itoa(c.jaw_pct))
+        _ := out.write_str(",\"smile_pct\":")
+        _ := out.write_str(strconv.itoa(c.smile_pct))
+        _ := out.write_str(",\"version\":")
+        _ := out.write_str(strconv.itoa(c.version))
+        _ := out.write_str("}")
     }
     h.state <- st
-    << out + "]"
+    _ := out.write_str("]")
+    << out.bytes()
 }

@@ -1,11 +1,13 @@
 @"github.com/xulang-org/xum/metrics"
 
 #errors
+#io
 #os
 #strconv
 #strings
 #sync/pool
 media #"github.com/xulang-org/xum/core/media"
+platform #"github.com/xulang-org/xum/core/platform"
 detect #"github.com/xulang-org/xum/format/detect"
 
 // M:N Parallel Media Library Deep Auditor & Studio HTML Dashboard (`xum audit`):
@@ -188,28 +190,33 @@ fn html_esc(s &string) string {
 }
 
 fn build_audit_html(rep &AuditReport) string {
-    $h := "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>xum Media Library Audit</title><style>"
-    h = h + "body{margin:0;padding:28px;background:#090E1A;color:#E2E8F0;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;}"
-    h = h + "h1{margin:0 0 6px;font-size:24px;color:#38BDF8;} .sub{color:#94A3B8;font-size:13px;margin-bottom:22px;}"
-    h = h + ".cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:24px;}"
-    h = h + ".card{background:#111827;border:1px solid #1E293B;border-radius:10px;padding:16px;}"
-    h = h + ".card .k{font-size:12px;color:#94A3B8;text-transform:uppercase;} .card .v{font-size:26px;font-weight:700;margin-top:4px;}"
-    h = h + ".pass{color:#34D399;} .warn{color:#FBBF24;} .fail{color:#F87171;}"
-    h = h + "table{width:100%;border-collapse:collapse;background:#0F172A;border-radius:10px;overflow:hidden;border:1px solid #1E293B;font-size:13px;}"
-    h = h + "th,td{padding:10px 12px;text-align:left;border-bottom:1px solid #1E293B;} th{background:#1E293B;color:#94A3B8;font-weight:600;}"
-    h = h + ".badge{padding:3px 8px;border-radius:999px;font-weight:700;font-size:11px;}"
-    h = h + ".b-PASS{background:#064E3B;color:#34D399;} .b-WARN{background:#78350F;color:#FBBF24;} .b-FAIL{background:#7F1D1D;color:#F87171;}"
-    h = h + "</style></head><body>"
-    h = h + "<h1>xum Media Library Audit Dashboard</h1>"
-    h = h + "<div class=\"sub\">Directory: " + html_esc(&rep.dir_path) + " &middot; Scanned in " + fmt_f1_a(rep.elapsed_ms) + " ms</div>"
-    h = h + "<div class=\"cards\">"
-    h = h + "<div class=\"card\"><div class=\"k\">Files Scanned</div><div class=\"v\">" + strconv.itoa(rep.files_scanned) + "</div></div>"
-    h = h + "<div class=\"card\"><div class=\"k\">PASS / WARN / FAIL</div><div class=\"v\"><span class=\"pass\">" + strconv.itoa(rep.pass_count) + "</span> / <span class=\"warn\">" + strconv.itoa(rep.warn_count) + "</span> / <span class=\"fail\">" + strconv.itoa(rep.fail_count) + "</span></div></div>"
+
+    $h := io.buffer()
+    _ := h.write_str("<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>xum Media Library Audit</title><style>body{margin:0;padding:28px;background:#090E1A;color:#E2E8F0;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;}h1{margin:0 0 6px;font-size:24px;color:#38BDF8;} .sub{color:#94A3B8;font-size:13px;margin-bottom:22px;}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:24px;}.card{background:#111827;border:1px solid #1E293B;border-radius:10px;padding:16px;}.card .k{font-size:12px;color:#94A3B8;text-transform:uppercase;} .card .v{font-size:26px;font-weight:700;margin-top:4px;}.pass{color:#34D399;} .warn{color:#FBBF24;} .fail{color:#F87171;}table{width:100%;border-collapse:collapse;background:#0F172A;border-radius:10px;overflow:hidden;border:1px solid #1E293B;font-size:13px;}th,td{padding:10px 12px;text-align:left;border-bottom:1px solid #1E293B;} th{background:#1E293B;color:#94A3B8;font-weight:600;}.badge{padding:3px 8px;border-radius:999px;font-weight:700;font-size:11px;}.b-PASS{background:#064E3B;color:#34D399;} .b-WARN{background:#78350F;color:#FBBF24;} .b-FAIL{background:#7F1D1D;color:#F87171;}</style></head><body><h1>xum Media Library Audit Dashboard</h1>")
+    _ := h.write_str("<div class=\"sub\">Directory: ")
+    _ := h.write_str(html_esc(&rep.dir_path))
+    _ := h.write_str(" &middot; Scanned in ")
+    _ := h.write_str(fmt_f1_a(rep.elapsed_ms))
+    _ := h.write_str(" ms</div>")
+    _ := h.write_str("<div class=\"cards\">")
+    _ := h.write_str("<div class=\"card\"><div class=\"k\">Files Scanned</div><div class=\"v\">")
+    _ := h.write_str(strconv.itoa(rep.files_scanned))
+    _ := h.write_str("</div></div>")
+    _ := h.write_str("<div class=\"card\"><div class=\"k\">PASS / WARN / FAIL</div><div class=\"v\"><span class=\"pass\">")
+    _ := h.write_str(strconv.itoa(rep.pass_count))
+    _ := h.write_str("</span> / <span class=\"warn\">")
+    _ := h.write_str(strconv.itoa(rep.warn_count))
+    _ := h.write_str("</span> / <span class=\"fail\">")
+    _ := h.write_str(strconv.itoa(rep.fail_count))
+    _ := h.write_str("</span></div></div>")
     mb := f64(rep.total_bytes) / 1048576.0
-    h = h + "<div class=\"card\"><div class=\"k\">Total Fleet Size</div><div class=\"v\">" + fmt_f1_a(mb) + " MiB</div></div>"
-    h = h + "<div class=\"card\"><div class=\"k\">Total Duration</div><div class=\"v\">" + fmt_f1_a(rep.total_duration_sec) + " s</div></div>"
-    h = h + "</div>"
-    h = h + "<table><thead><tr><th>File</th><th>Status</th><th>Format</th><th>Video</th><th>Audio</th><th>Duration</th><th>Bitrate</th><th>Faststart</th><th>Findings</th></tr></thead><tbody>"
+    _ := h.write_str("<div class=\"card\"><div class=\"k\">Total Fleet Size</div><div class=\"v\">")
+    _ := h.write_str(fmt_f1_a(mb))
+    _ := h.write_str(" MiB</div></div>")
+    _ := h.write_str("<div class=\"card\"><div class=\"k\">Total Duration</div><div class=\"v\">")
+    _ := h.write_str(fmt_f1_a(rep.total_duration_sec))
+    _ := h.write_str(" s</div></div>")
+    _ := h.write_str("</div><table><thead><tr><th>File</th><th>Status</th><th>Format</th><th>Video</th><th>Audio</th><th>Duration</th><th>Bitrate</th><th>Faststart</th><th>Findings</th></tr></thead><tbody>")
     for i in 0:rep.items.len {
         it := &rep.items[i]
         res_s := strconv.itoa(it.width) + "x" + strconv.itoa(it.height) + " " + it.vcodec + " (" + it.hdr_label + ")"
@@ -221,18 +228,38 @@ fn build_audit_html(rep &AuditReport) string {
             for k in 0:it.issues.len { tmp_i.push(it.issues[k] + "") }
             iss_s = strings.join(tmp_i, ", ")
         }
-        h = h + "<tr><td>" + html_esc(&it.filename) + "</td>"
-        h = h + "<td><span class=\"badge b-" + it.status + "\">" + it.status + "</span></td>"
-        h = h + "<td>" + html_esc(&it.format) + "</td>"
-        h = h + "<td>" + html_esc(&res_s) + "</td>"
-        h = h + "<td>" + html_esc(&it.acodec) + "</td>"
-        h = h + "<td>" + fmt_f1_a(it.duration_sec) + " s</td>"
-        h = h + "<td>" + fmt_f1_a(it.bitrate_kbps) + " kbps</td>"
-        h = h + "<td>" + fs_s + "</td>"
-        h = h + "<td>" + html_esc(&iss_s) + "</td></tr>"
+        _ := h.write_str("<tr><td>")
+        _ := h.write_str(html_esc(&it.filename))
+        _ := h.write_str("</td>")
+        _ := h.write_str("<td><span class=\"badge b-")
+        _ := h.write_str(it.status)
+        _ := h.write_str("\">")
+        _ := h.write_str(it.status)
+        _ := h.write_str("</span></td>")
+        _ := h.write_str("<td>")
+        _ := h.write_str(html_esc(&it.format))
+        _ := h.write_str("</td>")
+        _ := h.write_str("<td>")
+        _ := h.write_str(html_esc(&res_s))
+        _ := h.write_str("</td>")
+        _ := h.write_str("<td>")
+        _ := h.write_str(html_esc(&it.acodec))
+        _ := h.write_str("</td>")
+        _ := h.write_str("<td>")
+        _ := h.write_str(fmt_f1_a(it.duration_sec))
+        _ := h.write_str(" s</td>")
+        _ := h.write_str("<td>")
+        _ := h.write_str(fmt_f1_a(it.bitrate_kbps))
+        _ := h.write_str(" kbps</td>")
+        _ := h.write_str("<td>")
+        _ := h.write_str(fs_s + "")
+        _ := h.write_str("</td>")
+        _ := h.write_str("<td>")
+        _ := h.write_str(html_esc(&iss_s))
+        _ := h.write_str("</td></tr>")
     }
-    h = h + "</tbody></table></body></html>\n"
-    << h
+    _ := h.write_str("</tbody></table></body></html>\n")
+    << h.bytes()
 }
 
 pub fn audit_directory(dir_path string, html_out string) AuditReport {
@@ -283,7 +310,7 @@ pub fn audit_directory(dir_path string, html_out string) AuditReport {
             ri := r.idx
             items[ri] = clone_audit_item(&r.item)
         }
-        if actual > 1 { pool.stop_scheduler() }
+        if actual > 1 && platform.should_manage_cli_scheduler() { pool.stop_scheduler() }
     }
 
     $pass_c := 0

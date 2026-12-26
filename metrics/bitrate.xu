@@ -367,7 +367,7 @@ fn render_bitrate_chart(rep &BitrateReport, s &media.StreamInfo, out_png string)
 
 pub fn analyze_file_bitrate(path string, stream_kind string, window_sec f64, chart_path string) BitrateReport {
     t0 := now_ns()
-    $src := detect.open_muxable_source(path + "", path + ".xum_br") >>>
+    $src := detect.open_muxable_source(path + "", "") >>>
     info := &src.info
     want_audio := strings.to_lower(&stream_kind) == "audio"
     $sidx := -1

@@ -1428,6 +1428,12 @@ fn run_whisper_cli_engine(cli_bin string, ggml_path string, wav_path string, lan
 }
 
 fn run_whisper_subproc_engine(whisper_bin string, wav_path string, tmp_dir string, tmp_json string, model string, lang string) string {
+    if strings.has_prefix(&model, "-") {
+        >> errors.new("xum transcribe: invalid model name starting with '-'")
+    }
+    if lang.len > 0 && strings.has_prefix(&lang, "-") {
+        >> errors.new("xum transcribe: invalid language starting with '-'")
+    }
     $args := []string{}
     if is_mlx_whisper_bin(&whisper_bin) {
         $mlx_model := model + ""

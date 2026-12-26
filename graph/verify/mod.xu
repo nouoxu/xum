@@ -142,6 +142,30 @@ fn (a $&VerifyAcc) action(check_name string, op string, params_json string, cli_
     })
 }
 
+fn shell_quote_v(s &string) string {
+    $needs_q := s.len == 0
+    for i in 0:s.len {
+        c := s[i] & 255
+        safe := (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) ||
+                c == 45 || c == 95 || c == 46 || c == 47 || c == 58
+        if !safe {
+            needs_q = true
+            <-
+        }
+    }
+    if !needs_q { << *s + "" }
+    $out := "'"
+    for i in 0:s.len {
+        c := s[i] & 255
+        if c == 39 {
+            out = out + "'\\''"
+        } else {
+            out = out + string_from_byte(c)
+        }
+    }
+    << out + "'"
+}
+
 fn json_esc_v(s &string) string {
     $out := "\""
     for i in 0:s.len {
@@ -413,14 +437,14 @@ pub fn run_verify_edit(opts &VerifyEditOptions) VerifyEditReport {
                 ", height=" + strconv.itoa(vs.height) + ", samples=" + strconv.itoa(vs.samples.len) + ")")
             acc.hint("Re-encode or remux output to produce a valid video stream")
             acc.action("video_stream", "run", "{\"vcodec\":\"h264\"}",
-                "xum run " + opts.after_path + " -o fixed.mp4 --vcodec h264",
+                "xum run " + shell_quote_v(&opts.after_path) + " -o fixed.mp4 --vcodec h264",
                 "Re-encode or remux output to produce a valid video stream")
         }
     } else {
         acc.add("video_stream", "FAIL", "no video stream found in " + opts.after_path)
         acc.hint("Re-encode or remux output to include a valid video stream")
         acc.action("video_stream", "run", "{\"vcodec\":\"h264\"}",
-            "xum run " + opts.after_path + " -o fixed.mp4 --vcodec h264",
+            "xum run " + shell_quote_v(&opts.after_path) + " -o fixed.mp4 --vcodec h264",
             "Re-encode or remux output to include a valid video stream")
     }
 
@@ -431,9 +455,9 @@ pub fn run_verify_edit(opts &VerifyEditOptions) VerifyEditReport {
             acc.add("faststart", "PASS", "moov precedes mdat (+faststart streaming-ready)")
         } else {
             acc.add("faststart", "WARN", "moov appears after mdat (not +faststart)")
-            acc.hint("Run: xum fix " + opts.after_path + " -o fixed.mp4 to relocate moov atom for +faststart")
+            acc.hint("Run: xum fix " + shell_quote_v(&opts.after_path) + " -o fixed.mp4 to relocate moov atom for +faststart")
             acc.action("faststart", "fix", "{\"tag_bt709\":true}",
-                "xum fix " + opts.after_path + " -o fixed.mp4",
+                "xum fix " + shell_quote_v(&opts.after_path) + " -o fixed.mp4",
                 "Relocate moov atom to front for +faststart streaming")
         }
     } else {
@@ -480,7 +504,7 @@ pub fn run_verify_edit(opts &VerifyEditOptions) VerifyEditReport {
             }
             acc.action("aspect_ratio", "run",
                 "{\"width\":" + strconv.itoa(tw) + ",\"height\":" + strconv.itoa(th) + ",\"aspect\":" + json_esc_v(&opts.expect_aspect) + "}",
-                "xum run " + src_ref + " -o out.mp4 --resize " + strconv.itoa(tw) + "x" + strconv.itoa(th),
+                "xum run " + shell_quote_v(&src_ref) + " -o out.mp4 --resize " + strconv.itoa(tw) + "x" + strconv.itoa(th),
                 "Reframe video to target aspect ratio " + opts.expect_aspect)
         } else {
             actual_ar := f64(after_w) / f64(after_h)
@@ -508,7 +532,7 @@ pub fn run_verify_edit(opts &VerifyEditOptions) VerifyEditReport {
                 }
                 acc.action("aspect_ratio", "run",
                     "{\"width\":" + strconv.itoa(tw) + ",\"height\":" + strconv.itoa(th) + ",\"aspect\":" + json_esc_v(&opts.expect_aspect) + "}",
-                    "xum run " + src_ref + " -o out.mp4 --resize " + strconv.itoa(tw) + "x" + strconv.itoa(th),
+                    "xum run " + shell_quote_v(&src_ref) + " -o out.mp4 --resize " + strconv.itoa(tw) + "x" + strconv.itoa(th),
                     "Crop/resize video to " + strconv.itoa(tw) + "x" + strconv.itoa(th) + " (" + opts.expect_aspect + ")")
             }
         }
@@ -534,12 +558,12 @@ pub fn run_verify_edit(opts &VerifyEditOptions) VerifyEditReport {
             if too_long {
                 acc.action("duration_max", "trim",
                     "{\"start_sec\":0.0,\"end_sec\":" + fmt2(opts.expect_max_dur) + ",\"accurate\":true}",
-                    "xum trim " + opts.after_path + " -o trimmed.mp4 --start 0 --end " + fmt2(opts.expect_max_dur) + " --accurate",
+                    "xum trim " + shell_quote_v(&opts.after_path) + " -o trimmed.mp4 --start 0 --end " + fmt2(opts.expect_max_dur) + " --accurate",
                     "Trim clip to max duration " + fmt2(opts.expect_max_dur) + "s")
             } else {
                 acc.action("duration_bounds", "trim",
                     "{\"min_dur_sec\":" + fmt2(opts.expect_min_dur) + "}",
-                    "xum verify-edit --after " + opts.after_path + " --expect-min-dur " + fmt2(opts.expect_min_dur),
+                    "xum verify-edit --after " + shell_quote_v(&opts.after_path) + " --expect-min-dur " + fmt2(opts.expect_min_dur),
                     "Adjust trim/text-edit window to meet minimum target duration")
             }
         }
@@ -553,7 +577,7 @@ pub fn run_verify_edit(opts &VerifyEditOptions) VerifyEditReport {
             acc.add("hdr10", "FAIL", "expected 10-bit HDR10/HLG BT.2020, got " + hdr_desc)
             acc.hint("Re-encode with --vcodec hevc --hdr preserve to retain 10-bit HDR10 P010")
             acc.action("hdr10", "run", "{\"vcodec\":\"hevc\",\"hdr\":\"preserve\"}",
-                "xum run " + opts.after_path + " -o out.mp4 --vcodec hevc --hdr preserve",
+                "xum run " + shell_quote_v(&opts.after_path) + " -o out.mp4 --vcodec hevc --hdr preserve",
                 "Re-encode with 10-bit HEVC to preserve HDR10/HLG BT.2020")
         }
     }
@@ -576,7 +600,7 @@ pub fn run_verify_edit(opts &VerifyEditOptions) VerifyEditReport {
                 }
                 acc.hint("Black frames detected; trim black intervals with xum trim")
                 acc.action("black_frames", "trim", "{\"remove_black\":true}",
-                    "xum trim " + opts.after_path + " -o trimmed.mp4",
+                    "xum trim " + shell_quote_v(&opts.after_path) + " -o trimmed.mp4",
                     "Trim black frame intervals")
             } else {
                 acc.add("black_frames", "PASS", "0 black frame spans (" + strconv.itoa(arep.frames) + " frames scanned)")
@@ -591,7 +615,7 @@ pub fn run_verify_edit(opts &VerifyEditOptions) VerifyEditReport {
                 }
                 acc.hint("Frozen frames detected; inspect or trim frozen intervals with xum trim")
                 acc.action("freeze_frames", "trim", "{\"remove_freeze\":true}",
-                    "xum trim " + opts.after_path + " -o trimmed.mp4",
+                    "xum trim " + shell_quote_v(&opts.after_path) + " -o trimmed.mp4",
                     "Inspect or trim frozen frame intervals")
             } else {
                 acc.add("freeze_frames", "PASS", "0 frozen frame spans")
@@ -627,7 +651,7 @@ pub fn run_verify_edit(opts &VerifyEditOptions) VerifyEditReport {
                     acc.hint("Run: xum master " + opts.after_path + " -o mastered.mp4 --lufs " + fmt1(opts.expect_lufs))
                     acc.action("loudness", "master",
                         "{\"target_lufs\":" + fmt1(opts.expect_lufs) + ",\"ceiling_dbtp\":-1.0}",
-                        "xum master " + opts.after_path + " -o mastered.mp4 --lufs " + fmt1(opts.expect_lufs),
+                        "xum master " + shell_quote_v(&opts.after_path) + " -o mastered.mp4 --lufs " + fmt1(opts.expect_lufs),
                         "Normalize loudness to " + fmt1(opts.expect_lufs) + " LUFS")
                 }
             } else {
@@ -647,7 +671,7 @@ pub fn run_verify_edit(opts &VerifyEditOptions) VerifyEditReport {
                 }
                 acc.action("true_peak", "master",
                     "{\"target_lufs\":" + fmt1(tp_lufs) + ",\"ceiling_dbtp\":-1.0}",
-                    "xum master " + opts.after_path + " -o mastered.mp4 --ceiling -1.0 --lufs " + fmt1(tp_lufs),
+                    "xum master " + shell_quote_v(&opts.after_path) + " -o mastered.mp4 --ceiling -1.0 --lufs " + fmt1(tp_lufs),
                     "Eliminate inter-sample true-peak clipping below -1.0 dBTP")
             }
         }
@@ -662,7 +686,7 @@ pub fn run_verify_edit(opts &VerifyEditOptions) VerifyEditReport {
                 acc.hint("Run: xum trim --remove-silence --accurate to cut dead-air silence")
                 acc.action("silence", "trim",
                     "{\"remove_silence\":true,\"threshold_db\":-35.0,\"min_silence_sec\":1.0,\"accurate\":true}",
-                    "xum trim " + opts.after_path + " -o trimmed.mp4 --remove-silence --accurate",
+                    "xum trim " + shell_quote_v(&opts.after_path) + " -o trimmed.mp4 --remove-silence --accurate",
                     "Cut dead-air silence spans >= 1.0s")
             } else {
                 acc.add("no_silence", "PASS", "0 dead-air silence spans >= 1.0s")
@@ -674,7 +698,7 @@ pub fn run_verify_edit(opts &VerifyEditOptions) VerifyEditReport {
         acc.hint("Run: xum master " + opts.after_path + " -o mastered.mp4 --lufs " + fmt1(opts.expect_lufs))
         acc.action("loudness", "master",
             "{\"target_lufs\":" + fmt1(opts.expect_lufs) + ",\"ceiling_dbtp\":-1.0}",
-            "xum master " + opts.after_path + " -o mastered.mp4 --lufs " + fmt1(opts.expect_lufs),
+            "xum master " + shell_quote_v(&opts.after_path) + " -o mastered.mp4 --lufs " + fmt1(opts.expect_lufs),
             "Clip has no audio stream for loudness target " + fmt1(opts.expect_lufs) + " LUFS")
     }
 
@@ -694,7 +718,7 @@ pub fn run_verify_edit(opts &VerifyEditOptions) VerifyEditReport {
                 acc.hint("Missing expected on-screen text; verify caption/banner burn-in")
                 acc.action("ocr_keywords", "captions",
                     "{\"expect_ocr\":" + json_esc_v(&opts.expect_ocr) + "}",
-                    "xum captions " + opts.after_path + " -o captioned.mp4",
+                    "xum captions " + shell_quote_v(&opts.after_path) + " -o captioned.mp4",
                     "Missing expected on-screen text; verify caption/banner burn-in")
             } else {
                 $all_text := ""
@@ -721,7 +745,7 @@ pub fn run_verify_edit(opts &VerifyEditOptions) VerifyEditReport {
                     acc.hint("Missing expected on-screen text; verify caption/banner burn-in")
                     acc.action("ocr_keywords", "captions",
                         "{\"expect_ocr\":" + json_esc_v(&opts.expect_ocr) + "}",
-                        "xum captions " + opts.after_path + " -o captioned.mp4",
+                        "xum captions " + shell_quote_v(&opts.after_path) + " -o captioned.mp4",
                         "Missing expected on-screen text; verify caption/banner burn-in")
                 }
             }
