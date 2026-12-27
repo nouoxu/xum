@@ -35,6 +35,8 @@ pub fn is_pid_alive(pid int) bool {
 
 extern "C" link "kernel32" {
     fn c_win_get_std_handle(n_std_handle c_int) c_ptr = "GetStdHandle"
+    fn c_win_get_module_file_name_a(h_mod c_ptr, buf c_ptr, n_size u32) u32 = "GetModuleFileNameA"
+    fn c_win_get_module_file_name_w(h_mod c_ptr, buf c_ptr, n_size u32) u32 = "GetModuleFileNameW"
     fn c_win_read_file_raw(h_file c_ptr, buf c_ptr, n_bytes u32, read_out c_ptr, overlapped c_ptr) c_int = "ReadFile"
     fn c_win_write_file_raw(h_file c_ptr, buf c_ptr, n_bytes u32, written_out c_ptr, overlapped c_ptr) c_int = "WriteFile"
 }
@@ -213,7 +215,15 @@ pub fn dir_of(path &string) string {
         c := path[i] & 255
         if c == 47 || c == 92 { last = i }
     }
-    if last <= 0 { << "." }
+    if last < 0 { << "." }
+    if last == 0 {
+        if (path[0] & 255) == 47 { << "/" }
+        if (path[0] & 255) == 92 { << "\\" }
+        << "."
+    }
+    if last == 2 && path.len >= 3 && (path[1] & 255) == 58 {
+        << path[0:3] + ""
+    }
     << path[0:last] + ""
 }
 
@@ -245,6 +255,95 @@ pub fn has_path_sep(p &string) bool {
     << false
 }
 
+pub fn is_abs_path(p &string) bool {
+    if xu_target_os() == OS_WINDOWS {
+        if p.len >= 3 && (p[1] & 255) == 58 && ((p[2] & 255) == 92 || (p[2] & 255) == 47) {
+            << true
+        }
+        if p.len >= 2 && (((p[0] & 255) == 92 && (p[1] & 255) == 92) || ((p[0] & 255) == 47 && (p[1] & 255) == 47)) {
+            << true
+        }
+        << false
+    }
+    << p.len > 0 && (p[0] & 255) == 47
+}
+
+fn win_module_path_utf8() string {
+    if xu_target_os() != OS_WINDOWS { << "" }
+    unsafe {
+        $wbuf := []u16{}
+        wbuf.reserve(4096)
+        for _ in 0:4096 { wbuf.push(u16(0)) }
+        n := int(c_win_get_module_file_name_w(ffi.null(), ffi.u16_mut_ptr($&wbuf), u32(4096)))
+        if n > 0 && n < 4096 {
+            sub := wbuf[0:n]
+            << ffi.utf16le_words_to_utf8(&sub)
+        }
+        buf := ffi.calloc(4096)
+        if !ffi.is_null(buf) {
+            na := int(c_win_get_module_file_name_a(ffi.null(), buf, u32(4096)))
+            if na > 0 && na < 4096 {
+                s := ffi.string_n(buf, na)
+                ffi.free(buf)
+                << s
+            }
+            ffi.free(buf)
+        }
+    }
+    << ""
+}
+
+fn win_module_dir_ansi() string {
+    if xu_target_os() != OS_WINDOWS { << "" }
+    unsafe {
+        buf := ffi.calloc(4096)
+        if !ffi.is_null(buf) {
+            na := int(c_win_get_module_file_name_a(ffi.null(), buf, u32(4096)))
+            if na > 0 && na < 4096 {
+                s := ffi.string_n(buf, na)
+                ffi.free(buf)
+                << dir_of(&s)
+            }
+            ffi.free(buf)
+        }
+    }
+    << ""
+}
+
+pub fn exe_path() string {
+    if xu_target_os() == OS_WINDOWS {
+        wp := win_module_path_utf8()
+        if wp.len > 0 { << wp }
+    }
+    args := os.args()
+    if args.len > 0 && args[0].len > 0 {
+        exe := args[0] + ""
+        if is_abs_path(&exe) { << exe }
+        if has_path_sep(&exe) {
+            cwd := os.getwd()
+            if cwd.len > 0 { << join_path(cwd + "", exe + "") }
+        }
+        << exe
+    }
+    << ""
+}
+
+pub fn exe_dir() string {
+    if xu_target_os() == OS_WINDOWS {
+        wp := win_module_path_utf8()
+        if wp.len > 0 && has_path_sep(&wp) {
+            << dir_of(&wp)
+        }
+    }
+    env_d := os.getenv("ZB_EXE_DIR")
+    if env_d.len > 0 { << env_d }
+    ep := exe_path()
+    if ep.len > 0 && has_path_sep(&ep) {
+        << dir_of(&ep)
+    }
+    << os.getwd()
+}
+
 // Ordered list of dynamic library candidate paths (env override -> exe dir -> repo cwd/native -> system search).
 pub fn native_lib_candidates(env_var string, stem string) []string {
     $cands := []string{}
@@ -257,20 +356,23 @@ pub fn native_lib_candidates(env_var string, stem string) []string {
     if nd.len > 0 {
         cands.push(join_path(nd + "", lib + ""))
     }
-    args := os.args()
-    $exe_has_dir := false
-    if args.len > 0 {
-        exe := args[0] + ""
-        if has_path_sep(&exe) {
-            exe_has_dir = true
-            ed := dir_of(&exe)
-            cands.push(join_path(join_path(ed + "", "native"), lib + ""))
-            cands.push(join_path(ed + "", lib + ""))
+    ed := exe_dir()
+    if ed.len > 0 {
+        cands.push(join_path(join_path(ed + "", "native"), lib + ""))
+        cands.push(join_path(ed + "", lib + ""))
+    }
+    $ed_ansi := ""
+    if xu_target_os() == OS_WINDOWS {
+        ed_ansi = win_module_dir_ansi()
+        if ed_ansi.len > 0 && ed_ansi != ed {
+            cands.push(join_path(join_path(ed_ansi + "", "native"), lib + ""))
+            cands.push(join_path(ed_ansi + "", lib + ""))
         }
     }
     cwd := os.getwd()
     is_repo_cwd := cwd.len > 0 && try_exists_plat(join_path(cwd + "", "xu.xun"))
-    if is_repo_cwd {
+    has_win_cwd_nat := xu_target_os() == OS_WINDOWS && cwd.len > 0 && cwd != ed && try_exists_plat(join_path(cwd + "", "native"))
+    if is_repo_cwd || has_win_cwd_nat {
         cands.push(join_path(join_path(cwd + "", "native"), lib + ""))
     }
     // Also check "lib<stem>.dll" on Windows MinGW builds as a secondary alias
@@ -279,13 +381,15 @@ pub fn native_lib_candidates(env_var string, stem string) []string {
         if nd.len > 0 {
             cands.push(join_path(nd + "", alt + ""))
         }
-        if exe_has_dir {
-            exe := args[0] + ""
-            ed := dir_of(&exe)
+        if ed.len > 0 {
             cands.push(join_path(join_path(ed + "", "native"), alt + ""))
             cands.push(join_path(ed + "", alt + ""))
         }
-        if is_repo_cwd {
+        if ed_ansi.len > 0 && ed_ansi != ed {
+            cands.push(join_path(join_path(ed_ansi + "", "native"), alt + ""))
+            cands.push(join_path(ed_ansi + "", alt + ""))
+        }
+        if is_repo_cwd || has_win_cwd_nat {
             cands.push(join_path(join_path(cwd + "", "native"), alt + ""))
         }
         cands.push(alt)

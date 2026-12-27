@@ -1,3 +1,4 @@
+#include "xum_platform.h"
 #include "xum_portable_abi.h"
 #include <stdio.h>
 #include <stdlib.h>

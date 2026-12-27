@@ -122,6 +122,8 @@ const PSYM_PVDEC_POP_RGBA32 = 75
 const PSYM_PVENC_FORCE_KEYFRAME = 76
 const PSYM_DETACH_IPC_STDOUT = 77
 const PSYM_IPC_WRITE = 78
+const PSYM_REQUIRED_LAST = 78
+// Optional symbols (resolved individually via lib.sym; callers must null-check port_sym):
 const PSYM_WIN_OPEN_FILE_DIALOG = 79
 const PSYM_LAST = 79
 
@@ -365,7 +367,7 @@ extern "C" fn c_port_jpeg_enc_destroy(fn_ptr c_ptr, handle c_ptr) = dynamic
 
 fn port_sym_names() []string {
     $names := []string{}
-    for k in 0:PSYM_LAST + 1 {
+    for k in 0:PSYM_REQUIRED_LAST + 1 {
         names.push(PORT_SYM_NAMES[k])
     }
     << names
@@ -416,6 +418,11 @@ fn port_ensure_loaded() bool {
         }
         for k in 0:syms.len {
             ffi.write_ptr(p, PORT_OFF_SYMS + k * 8, syms[k])
+        }
+        for opt_k in (PSYM_REQUIRED_LAST + 1):(PSYM_LAST + 1) {
+            opt_nm := PORT_SYM_NAMES[opt_k]
+            opt_fp := lib.sym(&opt_nm)
+            ffi.write_ptr(p, PORT_OFF_SYMS + opt_k * 8, opt_fp)
         }
         ffi.write_ptr(p, PORT_OFF_LIB, lib.raw())
         atomic_store(loaded_ptr, 1)

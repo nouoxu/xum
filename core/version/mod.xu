@@ -1,6 +1,6 @@
 @"github.com/xulang-org/xum/core/version"
 
-pub const XUM_VERSION = "0.3.7"
+pub const XUM_VERSION = "0.3.8"
 
 pub fn app_string() string {
     << "xum " + XUM_VERSION
