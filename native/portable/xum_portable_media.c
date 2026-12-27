@@ -19,6 +19,7 @@
   #include <fcntl.h>
 #else
   #include <errno.h>
+  #include <fcntl.h>
   #include <unistd.h>
 #endif
 
@@ -3537,6 +3538,209 @@ XUM_EXPORT int64_t xum_port_stdout_write(const uint8_t *buf, int64_t len) {
         sent += (int64_t)nw;
     }
     return sent;
+#endif
+}
+
+#if XUM_OS_WINDOWS
+static xum_once_t g_win_timer_once = XUM_ONCE_INIT;
+static void win_enable_hi_res_timer_once(void) {
+    HMODULE winmm = LoadLibraryA("winmm.dll");
+    if (winmm) {
+        typedef UINT (WINAPI *pfn_timeBeginPeriod)(UINT);
+        pfn_timeBeginPeriod fn = (pfn_timeBeginPeriod)(void *)GetProcAddress(winmm, "timeBeginPeriod");
+        if (fn) {
+            (void)fn(1u);
+        }
+        /* Intentionally keep winmm.dll loaded for process lifetime so period stays active. */
+    }
+}
+XUM_INTERNAL void xum_port_win_enable_hi_res_timer(void) {
+    xum_call_once(&g_win_timer_once, win_enable_hi_res_timer_once);
+}
+#else
+XUM_INTERNAL void xum_port_win_enable_hi_res_timer(void) {}
+#endif
+
+XUM_EXPORT int64_t xum_port_detach_ipc_stdout(void) {
+    xum_port_win_enable_hi_res_timer();
+#if XUM_OS_WINDOWS
+    HANDLE h_out = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (!h_out || h_out == INVALID_HANDLE_VALUE) return -1;
+    HANDLE h_dup = NULL;
+    if (!DuplicateHandle(GetCurrentProcess(), h_out, GetCurrentProcess(), &h_dup,
+                         0, FALSE /* non-inheritable */, DUPLICATE_SAME_ACCESS) || !h_dup) {
+        return -1;
+    }
+    HANDLE h_sink = GetStdHandle(STD_ERROR_HANDLE);
+    if (!h_sink || h_sink == INVALID_HANDLE_VALUE) {
+        h_sink = CreateFileA("NUL", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                             NULL, OPEN_EXISTING, 0, NULL);
+    }
+    (void)fflush(stdout);
+    int null_fd = _open("NUL", _O_WRONLY);
+    if (null_fd >= 0) {
+        (void)_dup2(null_fd, 1);
+        (void)_close(null_fd);
+    }
+    /* Must happen AFTER _dup2(..., 1) because MSVCRT _dup2 overwrites STD_OUTPUT_HANDLE. */
+    if (h_sink && h_sink != INVALID_HANDLE_VALUE) {
+        (void)SetStdHandle(STD_OUTPUT_HANDLE, h_sink);
+    }
+    return (int64_t)(intptr_t)h_dup;
+#else
+    (void)fflush(stdout);
+    int saved = dup(1);
+    if (saved < 0) return -1;
+    (void)fcntl(saved, F_SETFD, FD_CLOEXEC);
+    (void)dup2(2, 1);
+    return (int64_t)saved;
+#endif
+}
+
+XUM_EXPORT int64_t xum_port_ipc_write(int64_t handle, const uint8_t *buf, int64_t len) {
+    if (len == 0) return 0;
+    if (!buf || len < 0) return -1;
+#if XUM_OS_WINDOWS
+    if (handle == 0) return -1;
+    HANDLE h = (HANDLE)(intptr_t)handle;
+    if (h == INVALID_HANDLE_VALUE) return -1;
+    int64_t sent = 0;
+    while (sent < len) {
+        int64_t rem = len - sent;
+        DWORD chunk = rem > (int64_t)0x40000000 ? (DWORD)0x40000000 : (DWORD)rem;
+        DWORD written = 0;
+        if (!WriteFile(h, buf + sent, chunk, &written, NULL) || written == 0) {
+            return -2;
+        }
+        sent += (int64_t)written;
+    }
+    return sent;
+#else
+    if (handle < 0) return -1;
+    int fd = (int)handle;
+    int64_t sent = 0;
+    while (sent < len) {
+        int64_t rem = len - sent;
+        ssize_t nw = write(fd, buf + sent, (size_t)rem);
+        if (nw < 0) {
+            if (errno == EINTR) continue;
+            return -2;
+        }
+        if (nw == 0) return -2;
+        sent += (int64_t)nw;
+    }
+    return sent;
+#endif
+}
+
+XUM_EXPORT int64_t xum_port_win_open_file_dialog(const char *title_utf8, const char *filter_pairs_utf8,
+                                                 uint8_t *out_buf, int64_t out_cap) {
+#if XUM_OS_WINDOWS
+    if (!out_buf || out_cap <= 1) return -1;
+    out_buf[0] = 0;
+
+    typedef struct {
+        DWORD        lStructSize;
+        HWND         hwndOwner;
+        HINSTANCE    hInstance;
+        LPCWSTR      lpstrFilter;
+        LPWSTR       lpstrCustomFilter;
+        DWORD        nMaxCustFilter;
+        DWORD        nFilterIndex;
+        LPWSTR       lpstrFile;
+        DWORD        nMaxFile;
+        LPWSTR       lpstrFileTitle;
+        DWORD        nMaxFileTitle;
+        LPCWSTR      lpstrInitialDir;
+        LPCWSTR      lpstrTitle;
+        DWORD        Flags;
+        WORD         nFileOffset;
+        WORD         nFileExtension;
+        LPCWSTR      lpstrDefExt;
+        LPARAM       lCustData;
+        void        *lpfnHook;
+        LPCWSTR      lpTemplateName;
+        void        *pvReserved;
+        DWORD        dwReserved;
+        DWORD        FlagsEx;
+    } XumOpenFileNameW;
+
+    typedef char xum_ofn_size_check[(sizeof(XumOpenFileNameW) == 152) ? 1 : -1];
+    (void)sizeof(xum_ofn_size_check);
+
+    typedef BOOL (WINAPI *pfn_GetOpenFileNameW)(XumOpenFileNameW *);
+    typedef HWND (WINAPI *pfn_GetForegroundWindow)(void);
+
+    HMODULE comdlg = LoadLibraryA("comdlg32.dll");
+    if (!comdlg) return -1;
+    pfn_GetOpenFileNameW fn_gofn = (pfn_GetOpenFileNameW)(void *)GetProcAddress(comdlg, "GetOpenFileNameW");
+    if (!fn_gofn) return -1;
+
+    HWND owner = NULL;
+    HMODULE user32 = LoadLibraryA("user32.dll");
+    if (user32) {
+        pfn_GetForegroundWindow fn_fg = (pfn_GetForegroundWindow)(void *)GetProcAddress(user32, "GetForegroundWindow");
+        if (fn_fg) owner = fn_fg();
+    }
+
+    WCHAR title_w[256];
+    title_w[0] = 0;
+    if (title_utf8 && title_utf8[0] != '\0') {
+        int tn = MultiByteToWideChar(CP_UTF8, 0, title_utf8, -1, title_w, 255);
+        if (tn <= 0) title_w[0] = 0;
+        title_w[255] = 0;
+    }
+
+    WCHAR filter_w[1024];
+    filter_w[0] = 0;
+    filter_w[1] = 0;
+    if (filter_pairs_utf8 && filter_pairs_utf8[0] != '\0') {
+        int fn = MultiByteToWideChar(CP_UTF8, 0, filter_pairs_utf8, -1, filter_w, 1020);
+        if (fn > 0) {
+            for (int i = 0; i < fn; i++) {
+                if (filter_w[i] == L'|') filter_w[i] = L'\0';
+            }
+            filter_w[fn] = L'\0';
+            filter_w[fn + 1] = L'\0';
+        } else {
+            filter_w[0] = 0;
+            filter_w[1] = 0;
+        }
+    }
+
+    WCHAR file_w[4096];
+    file_w[0] = 0;
+
+    XumOpenFileNameW ofn;
+    memset(&ofn, 0, sizeof(ofn));
+    ofn.lStructSize = (DWORD)sizeof(ofn);
+    ofn.hwndOwner = owner;
+    ofn.lpstrFilter = (filter_w[0] != 0) ? filter_w : NULL;
+    ofn.nFilterIndex = 1;
+    ofn.lpstrFile = file_w;
+    ofn.nMaxFile = 4095;
+    ofn.lpstrTitle = (title_w[0] != 0) ? title_w : NULL;
+    /* OFN_FILEMUSTEXIST (0x1000) | OFN_PATHMUSTEXIST (0x0800) | OFN_NOCHANGEDIR (0x0008) | OFN_EXPLORER (0x00080000) */
+    ofn.Flags = 0x00081808u;
+
+    if (!fn_gofn(&ofn)) {
+        return 0;
+    }
+
+    int max_out = (out_cap > (int64_t)0x3fffffff) ? 0x3fffffff : (int)out_cap;
+    int nb = WideCharToMultiByte(CP_UTF8, 0, file_w, -1, (char *)out_buf, max_out, NULL, NULL);
+    if (nb <= 1) {
+        out_buf[0] = 0;
+        return 0;
+    }
+    out_buf[nb - 1] = 0;
+    return (int64_t)(nb - 1);
+#else
+    (void)title_utf8;
+    (void)filter_pairs_utf8;
+    (void)out_buf;
+    (void)out_cap;
+    return -1;
 #endif
 }
 

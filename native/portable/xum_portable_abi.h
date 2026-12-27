@@ -231,12 +231,16 @@ XUM_EXPORT int64_t xum_port_stdin_to_file(const char *path);
 XUM_EXPORT int64_t xum_port_file_to_stdout(const char *path);
 XUM_EXPORT int64_t xum_port_stdin_read(uint8_t *buf, int64_t len);
 XUM_EXPORT int64_t xum_port_stdout_write(const uint8_t *buf, int64_t len);
+XUM_EXPORT int64_t xum_port_detach_ipc_stdout(void);
+XUM_EXPORT int64_t xum_port_ipc_write(int64_t handle, const uint8_t *buf, int64_t len);
 
-// Y-plane-only & single-keyframe helpers for cross-platform metrics and thumbnails.
+// Y-plane-only, RGBA32, & single-keyframe helpers for cross-platform metrics, playback, and thumbnails.
 XUM_EXPORT void   *xum_pvdec_create_y(int64_t codec_id, int64_t src_w, int64_t src_h,
                                       const uint8_t *extradata, int64_t extra_len,
                                       int64_t out_w, int64_t out_h);
 XUM_EXPORT int64_t xum_pvdec_pop_y(void *handle, uint8_t *dst_y, int64_t cap, int64_t *out_pts);
+XUM_EXPORT int64_t xum_pvdec_pop_rgba32(void *handle, uint8_t *dst_rgba, int64_t cap, int64_t *out_pts);
+XUM_EXPORT int64_t xum_pvenc_force_keyframe(void *handle);
 XUM_EXPORT int64_t xum_pvdec_keyframe_rgb24(int64_t codec_id, int64_t src_w, int64_t src_h,
                                             const uint8_t *extradata, int64_t extra_len,
                                             const uint8_t *pkt, int64_t pkt_len,
@@ -281,5 +285,11 @@ XUM_EXPORT int64_t xum_port_gif_save_frames_mt(const char *out_path,
                                                int64_t n_frames, int64_t w, int64_t h,
                                                int64_t delay_cs, int64_t dither,
                                                int64_t *out_pal_colors);
+
+// Native Windows file open dialog (comdlg32.dll GetOpenFileNameW; UTF-8 in/out).
+// filter_pairs uses '|' as separator: e.g. "Video Files|*.mp4;*.mov|All Files|*.*"
+// Returns byte length written to out_buf (>0), 0 if user canceled, <0 if unavailable/non-Windows.
+XUM_EXPORT int64_t xum_port_win_open_file_dialog(const char *title_utf8, const char *filter_pairs_utf8,
+                                                 uint8_t *out_buf, int64_t out_cap);
 
 #endif

@@ -118,9 +118,14 @@ const PSYM_JPEG_ENC_DESTROY = 71
 const PSYM_STDIN_READ = 72
 const PSYM_STDOUT_WRITE = 73
 const PSYM_JPEG_ENC_RGBA_422 = 74
-const PSYM_LAST = 74
+const PSYM_PVDEC_POP_RGBA32 = 75
+const PSYM_PVENC_FORCE_KEYFRAME = 76
+const PSYM_DETACH_IPC_STDOUT = 77
+const PSYM_IPC_WRITE = 78
+const PSYM_WIN_OPEN_FILE_DIALOG = 79
+const PSYM_LAST = 79
 
-const PORT_SYM_NAMES [75]string = [75]string{
+const PORT_SYM_NAMES [80]string = [80]string{
     "xum_port_available",
     "xum_port_hw_caps",
     "xum_port_gpu_name",
@@ -195,7 +200,12 @@ const PORT_SYM_NAMES [75]string = [75]string{
     "xum_port_jpeg_enc_destroy",
     "xum_port_stdin_read",
     "xum_port_stdout_write",
-    "xum_port_jpeg_enc_rgba_422"
+    "xum_port_jpeg_enc_rgba_422",
+    "xum_pvdec_pop_rgba32",
+    "xum_pvenc_force_keyframe",
+    "xum_port_detach_ipc_stdout",
+    "xum_port_ipc_write",
+    "xum_port_win_open_file_dialog"
 }
 
 extern "C" fn c_port_available(fn_ptr c_ptr) int = dynamic
@@ -227,6 +237,7 @@ extern "C" fn c_pvdec_feed(fn_ptr c_ptr, handle c_ptr, data c_ptr, size int, pts
 extern "C" fn c_pvdec_flush(fn_ptr c_ptr, handle c_ptr) int = dynamic
 extern "C" fn c_pvdec_ready(fn_ptr c_ptr, handle c_ptr) int = dynamic
 extern "C" fn c_pvdec_pop_rgb24(fn_ptr c_ptr, handle c_ptr, dst_rgb c_ptr, cap int, out_pts c_ptr) int = dynamic
+extern "C" fn c_pvdec_pop_rgba32(fn_ptr c_ptr, handle c_ptr, dst_rgba c_ptr, cap int, out_pts c_ptr) int = dynamic
 extern "C" fn c_pvdec_set_min_pts(fn_ptr c_ptr, handle c_ptr, min_pts int) int = dynamic
 extern "C" fn c_pvdec_set_fps_filter(fn_ptr c_ptr, handle c_ptr, skip_lead int, src_fps f64, dst_fps f64) int = dynamic
 extern "C" fn c_pvdec_set_color_matrix(fn_ptr c_ptr, handle c_ptr, matrix int) int = dynamic
@@ -337,6 +348,10 @@ extern "C" fn c_pvenc_pop_packet(fn_ptr c_ptr, handle c_ptr, dst c_ptr,
                                  dst_cap int, out_meta c_ptr) int = dynamic
 extern "C" fn c_pvenc_set_bitrate(fn_ptr c_ptr, handle c_ptr, bitrate_kbps int,
                                   maxrate_kbps int, bufsize_kbps int) int = dynamic
+extern "C" fn c_pvenc_force_keyframe(fn_ptr c_ptr, handle c_ptr) int = dynamic
+extern "C" fn c_port_detach_ipc_stdout(fn_ptr c_ptr) int = dynamic
+extern "C" fn c_port_ipc_write(fn_ptr c_ptr, handle int, buf c_ptr, len int) int = dynamic
+extern "C" fn c_port_win_open_file_dialog(fn_ptr c_ptr, title cstr, filt cstr, out_buf c_ptr, out_cap int) int = dynamic
 extern "C" fn c_port_rgb24_lerp(fn_ptr c_ptr, a_rgb c_ptr, b_rgb c_ptr,
                                 dst_rgb c_ptr, nbytes int, wb_q8 int) int = dynamic
 extern "C" fn c_port_jpeg_enc_create(fn_ptr c_ptr) c_ptr = dynamic
@@ -775,6 +790,18 @@ pub unsafe fn (d &PortableVideoDecoder) pop_rgb24_ptr(dst c_ptr, cap int, out_pt
     if !d.active || ffi.is_null(d.handle) || ffi.is_null(d.pts_buf) { << -1 }
     if dst == ffi.null() || cap <= 0 { << -1 }
     rc := c_pvdec_pop_rgb24(port_sym(PSYM_PVDEC_POP_RGB24), d.handle, dst, cap, d.pts_buf)
+    if rc > 0 {
+        *out_pts = ffi.read_i64(d.pts_buf, 0)
+    }
+    << rc
+}
+
+pub unsafe fn (d &PortableVideoDecoder) pop_rgba32_ptr(dst c_ptr, cap int, out_pts $&int) int {
+    if !d.active || ffi.is_null(d.handle) || ffi.is_null(d.pts_buf) { << -1 }
+    if dst == ffi.null() || cap <= 0 { << -1 }
+    sym := port_sym(PSYM_PVDEC_POP_RGBA32)
+    if ffi.is_null(sym) { << -2 }
+    rc := c_pvdec_pop_rgba32(sym, d.handle, dst, cap, d.pts_buf)
     if rc > 0 {
         *out_pts = ffi.read_i64(d.pts_buf, 0)
     }
@@ -1583,6 +1610,34 @@ pub fn (e &PortableLiveEncoder) set_bitrate(bitrate_kbps int, maxrate_kbps int, 
     unsafe { << c_pvenc_set_bitrate(port_sym(PSYM_PVENC_SET_BITRATE), e.handle, bitrate_kbps, maxrate_kbps, bufsize_kbps) }
 }
 
+pub fn (e &PortableLiveEncoder) force_keyframe() int {
+    if !e.active { << -1 }
+    unsafe {
+        sym := port_sym(PSYM_PVENC_FORCE_KEYFRAME)
+        if ffi.is_null(sym) { << -1 }
+        << c_pvenc_force_keyframe(sym, e.handle)
+    }
+}
+
+pub fn portable_detach_ipc_stdout() int {
+    if !port_ensure_loaded() { << -1 }
+    unsafe {
+        sym := port_sym(PSYM_DETACH_IPC_STDOUT)
+        if ffi.is_null(sym) { << -1 }
+        << c_port_detach_ipc_stdout(sym)
+    }
+}
+
+pub fn portable_ipc_write(handle int, data &string) bool {
+    if data.len == 0 { << true }
+    if !port_ensure_loaded() { << false }
+    unsafe {
+        sym := port_sym(PSYM_IPC_WRITE)
+        if ffi.is_null(sym) { << false }
+        << c_port_ipc_write(sym, handle, ffi.str_ptr(data), data.len) == data.len
+    }
+}
+
 pub fn (e &PortableLiveEncoder) pop_packet() LiveEncPacket {
     $empty := LiveEncPacket{valid: false, pts: 0, dts: 0, is_key: false, dur: 0, data: []u8{}}
     if !e.active { << empty }
@@ -1725,3 +1780,33 @@ pub fn (e $&PortableJpegEncoder) close() {
 }
 
 fn (e $&PortableJpegEncoder) drop() { e.close() }
+
+// Returns true when the native Win32 dialog handled the call (selected path or canceled).
+// Returns false only when unavailable (non-Windows or bridge load failure).
+pub fn portable_win_open_file_dialog_ex(title string, filter_pairs string, out_path $&string) bool {
+    *out_path = ""
+    if !port_ensure_loaded() { << false }
+    fp := port_sym(PSYM_WIN_OPEN_FILE_DIALOG)
+    if ffi.is_null(fp) { << false }
+    $buf := []u8{}
+    buf.resize_zero(16384)
+    $rc := -1
+    unsafe {
+        rc = c_port_win_open_file_dialog(fp, title + "", filter_pairs + "", ffi.bytes_mut_ptr($&buf), buf.len)
+    }
+    if rc < 0 { << false }
+    if rc > 0 {
+        $n := rc
+        if n > buf.len - 1 { n = buf.len - 1 }
+        $s := make_string(n)
+        for i in 0:n { s[i] = int(buf[i]) & 255 }
+        *out_path = s
+    }
+    << true
+}
+
+pub fn portable_win_open_file_dialog(title string, filter_pairs string) string {
+    $p := ""
+    _ := portable_win_open_file_dialog_ex(title + "", filter_pairs + "", $&p)
+    << p
+}
