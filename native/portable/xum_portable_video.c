@@ -2739,8 +2739,16 @@ static void pv_resolve_sample_timing(int64_t pkt_pts, int64_t pkt_dts, int64_t p
     } else if (sample_idx >= 0 && sample_idx < in_count) {
         in_idx = sample_idx;
     }
-    int64_t s_pts = (in_idx >= 0) ? in_timings[in_idx].pts : pkt_pts;
-    int64_t s_dur = (in_idx >= 0) ? in_timings[in_idx].dur : pkt_dur;
+    int64_t s_pts = pkt_pts;
+    int64_t s_dur = pkt_dur;
+    if (in_idx >= 0) {
+        s_pts = in_timings[in_idx].pts;
+        s_dur = in_timings[in_idx].dur;
+    } else if (in_count > 0 && sample_idx >= in_count) {
+        int64_t d = (in_timings[in_count - 1].dur > 0) ? in_timings[in_count - 1].dur : 1;
+        s_pts = in_timings[in_count - 1].pts + (sample_idx - (in_count - 1)) * d;
+        s_dur = d;
+    }
     int64_t s_dts = s_pts;
     if (pkt_dts != pkt_pts && pkt_dts != INT64_MIN) {
         if (pkt_dts >= 0 && pkt_dts < in_count) {
@@ -2909,6 +2917,23 @@ static int mf_annexb_has_idr(const uint8_t *buf, size_t len) {
     return 0;
 }
 
+static int mf_annexb_has_vcl(const uint8_t *buf, size_t len) {
+    size_t sc_len = 0;
+    size_t pos = find_annexb_start(buf, len, 0, &sc_len);
+    while (pos < len) {
+        size_t nalu_start = pos + sc_len;
+        size_t next_sc_len = 0;
+        size_t next_pos = find_annexb_start(buf, len, nalu_start, &next_sc_len);
+        if (next_pos > nalu_start) {
+            int nalu_type = (int)(buf[nalu_start] & 0x1F);
+            if (nalu_type >= 1 && nalu_type <= 5) return 1;
+        }
+        pos = next_pos;
+        sc_len = next_sc_len;
+    }
+    return 0;
+}
+
 static void mf_venc_drain(XumPvEncoder *e) {
     if (!e || !e->mf_mft) return;
     int grow_retries = 0;
@@ -2983,6 +3008,12 @@ static void mf_venc_drain(XumPvEncoder *e) {
                         e->extradata_len = ed_len;
                     }
                 }
+                if (!mf_annexb_has_vcl(ptr, (size_t)cur_len)) {
+                    IMFMediaBuffer_Unlock(cbuf);
+                    IMFMediaBuffer_Release(cbuf);
+                    IMFSample_Release(out_samp);
+                    continue;
+                }
                 if (!is_key && mf_annexb_has_idr(ptr, (size_t)cur_len)) is_key = 1;
 
                 int64_t s_pts = 0, s_dts = 0, s_dur = 0;
@@ -2998,7 +3029,13 @@ static void mf_venc_drain(XumPvEncoder *e) {
                         s_dts = slot_idx;
                     }
                 } else {
-                    pv_resolve_sample_timing(e->sample_count, e->sample_count, 0, e->sample_count,
+                    LONGLONG hns_pts = -1;
+                    int64_t pkt_idx = e->sample_count;
+                    if (e->mf_frame_dur_100ns > 0 && SUCCEEDED(IMFSample_GetSampleTime(out_samp, &hns_pts)) && hns_pts >= 0) {
+                        int64_t est = (hns_pts + (e->mf_frame_dur_100ns / 2)) / e->mf_frame_dur_100ns;
+                        if (est >= 0 && est < e->in_count) pkt_idx = est;
+                    }
+                    pv_resolve_sample_timing(pkt_idx, e->sample_count, 0, e->sample_count,
                                              e->in_timings, e->in_count, &s_pts, &s_dts, &s_dur, NULL);
                 }
 
@@ -3072,6 +3109,24 @@ static XumPvEncoder *mf_venc_create_h264(int64_t w, int64_t h, int64_t fps_num, 
     if (FAILED(CoCreateInstance(&kCLSID_CMSH264EncoderMFT, NULL, CLSCTX_INPROC_SERVER,
                                 &IID_IMFTransform, (void **)&mft)) || !mft) {
         return NULL;
+    }
+
+    ICodecAPI *pre_api = NULL;
+    if (SUCCEEDED(IMFTransform_QueryInterface(mft, &kIID_ICodecAPI, (void **)&pre_api)) && pre_api) {
+        mf_venc_set_u32(pre_api, &kCODECAPI_AVEncCommonRateControlMode, zerolatency ? 0u : 2u);
+        mf_venc_set_u32(pre_api, &kCODECAPI_AVEncCommonMeanBitRate, br);
+        if (maxrate_bps > 0) {
+            mf_venc_set_u32(pre_api, &kCODECAPI_AVEncCommonMaxBitRate, (uint32_t)maxrate_bps);
+        }
+        if (gop > 0) {
+            mf_venc_set_u32(pre_api, &kCODECAPI_AVEncMPVGOPSize, (uint32_t)gop);
+        }
+        mf_venc_set_u32(pre_api, &kCODECAPI_AVEncMPVDefaultBPictureCount, 0u);
+        if (zerolatency) {
+            mf_venc_set_bool(pre_api, &kCODECAPI_AVEncCommonLowLatency, 1);
+            mf_venc_set_bool(pre_api, &kCODECAPI_AVEncCommonRealTime, 1);
+        }
+        ICodecAPI_Release(pre_api);
     }
 
     IMFMediaType *out_mt = NULL;
