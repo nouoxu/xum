@@ -1,7 +1,7 @@
 // Dynamic dlopen/LoadLibrary AV1 Codec Plugin Bridge for xum (SVT-AV1 encoder + dav1d decoder).
 // Compiled with ZERO hard link dependency on libSvtAv1Enc or libdav1d; both libraries
 // are discovered and loaded lazily at runtime via xum_dl_open (thread-safe xum_call_once).
-// Keeps xum core strictly Apache-2.0 clean and portable across macOS, Linux, and Windows.
+// Keeps xum core strictly MIT clean and portable across macOS, Linux, and Windows.
 
 #include "../portable/xum_platform.h"
 

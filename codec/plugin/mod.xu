@@ -7,7 +7,7 @@ platform #"github.com/xulang-org/xum/core/platform"
 hw #"github.com/xulang-org/xum/codec/hw"
 
 // Cross-Platform Dynamic Codec & Runtime Plugin Architecture (dlopen / LoadLibrary ABI boundary).
-// Keeps xum core strictly Apache-2.0 / MIT clean while dynamically discovering
+// Keeps xum core strictly MIT clean while dynamically discovering
 // system / Homebrew / Linux / Windows codec & AI runtimes (SVT-AV1, dav1d, Opus,
 // FDK-AAC, libvpx, x264, x265, Vulkan/MoltenVK, ONNX Runtime) at runtime without
 // compile-time static linkage or GPL contagion.
@@ -144,7 +144,7 @@ pub fn probe_all() []PluginInfo {
         name: "xum-containers",
         codec: "mp4/mov/fmp4/mkv/webm",
         role: "container",
-        license: "Apache-2.0 (pure Xu)",
+        license: "MIT (pure Xu)",
         available: true,
         path: "builtin",
         version: "zero-copy mmap"
@@ -176,7 +176,7 @@ pub fn probe_all() []PluginInfo {
             name: "xum-portable-media",
             codec: "vulkan/d3d12/vaapi/nvenc + rgb24/nv12",
             role: "hw-pipeline",
-            license: "Apache-2.0 (dlopen bridge)",
+            license: "MIT (dlopen bridge)",
             available: true,
             path: platform.lib_filename("xum_portable_media"),
             version: hw.portable_gpu_name()
@@ -186,7 +186,7 @@ pub fn probe_all() []PluginInfo {
             name: "xum-portable-media",
             codec: "vulkan/d3d12/vaapi/nvenc + rgb24/nv12",
             role: "hw-pipeline",
-            license: "Apache-2.0 (dlopen bridge)",
+            license: "MIT (dlopen bridge)",
             available: false,
             path: "",
             version: "unavailable"
