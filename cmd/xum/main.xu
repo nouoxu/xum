@@ -596,7 +596,7 @@ fn cmd_plugins(args &[]string) int {
         j = j + "]}"
         println(j)
     } else {
-        println("xum plugins  (dynamic dlopen ABI — core stays Apache-2.0 clean)")
+        println("xum plugins  (dynamic dlopen ABI — core stays MIT clean)")
         for i in 0:list.len {
             p := &list[i]
             $st := "[MISS]"

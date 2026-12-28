@@ -105,4 +105,4 @@ XuMedia 的音频 DSP、色彩科学、GPU/CPU 视频滤镜、感知画质分析
 
 ## 开源协议
 
-[Xu Commercial License 1.0](LICENSE) 商业授权协议（个人学习、非商业与评估用途免费；任何商业、企业、生产环境使用及 AI/ML 训练与数据挖掘均需获取书面商业授权，详见 [xulang.org](https://xulang.org)）。
+MIT License — 详见 [LICENSE](LICENSE)。
