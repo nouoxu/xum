@@ -31,6 +31,139 @@ fn rd_u8(m &mmap.Mapping, off int) int {
     << s[0] & 255
 }
 
+pub struct WavStreamHeader {
+    pub sample_rate int
+    pub channels int
+    pub bits_per_sample int
+    pub audio_format int
+    pub data_offset int
+    pub data_bytes int
+    pub total_frames int
+    pub block_align int
+}
+
+pub fn parse_wav_header(m &mmap.Mapping) WavStreamHeader {
+    sz := m.len()
+    if sz < 44 { >> errors.new("wav: file too small") }
+    riff := m.string_at(0, 4) >>>
+    wave := m.string_at(8, 4) >>>
+    if riff != "RIFF" || wave != "WAVE" { >> errors.new("wav: not a RIFF/WAVE file") }
+    $fmt_tag := 0
+    $ch := 0
+    $sr := 0
+    $bps := 0
+    $data_off := -1
+    $data_sz := 0
+    $pos := 12
+    while pos + 8 <= sz {
+        cid := m.string_at(pos, 4) >>>
+        $csz := rd_u32_le(m, pos + 4)
+        body := pos + 8
+        if body + csz > sz { csz = sz - body }
+        if cid == "fmt " && csz >= 16 {
+            fmt_tag = rd_u16_le(m, body)
+            ch = rd_u16_le(m, body + 2)
+            sr = rd_u32_le(m, body + 4)
+            bps = rd_u16_le(m, body + 14)
+            if fmt_tag == 0xFFFE && csz >= 40 {
+                fmt_tag = rd_u16_le(m, body + 24)
+            }
+        } else if cid == "data" {
+            data_off = body
+            data_sz = csz
+        }
+        pos = body + csz
+        if (pos & 1) == 1 { pos += 1 }
+    }
+    if data_off < 0 || data_sz < 0 || data_off + data_sz > sz || ch <= 0 || sr <= 0 {
+        >> errors.new("wav: missing fmt or data chunk")
+    }
+    bytes_per_samp := bps / 8
+    ba := ch * bytes_per_samp
+    if ba <= 0 {
+        >> errors.new("wav: unsupported format=" + strconv.itoa(fmt_tag) + " bps=" + strconv.itoa(bps))
+    }
+    if !((fmt_tag == 1 && (bps == 8 || bps == 16 || bps == 24 || bps == 32)) ||
+         (fmt_tag == 3 && (bps == 32 || bps == 64))) {
+        >> errors.new("wav: unsupported format=" + strconv.itoa(fmt_tag) + " bps=" + strconv.itoa(bps))
+    }
+    << WavStreamHeader{
+        sample_rate: sr,
+        channels: ch,
+        bits_per_sample: bps,
+        audio_format: fmt_tag,
+        data_offset: data_off,
+        data_bytes: data_sz,
+        total_frames: data_sz / ba,
+        block_align: ba
+    }
+}
+
+// Decode a bounded frame window [start_frame .. start_frame + count) directly from an mmap'd WAV into `out`.
+pub fn decode_wav_frames_into(m &mmap.Mapping, h &WavStreamHeader, start_frame int, count int, out $&[]f32) int {
+    if count <= 0 || start_frame >= h.total_frames {
+        out.resize_zero(0)
+        << 0
+    }
+    $sf := start_frame
+    if sf < 0 { sf = 0 }
+    $nf := count
+    if sf + nf > h.total_frames { nf = h.total_frames - sf }
+    cnt := nf * h.channels
+    byte_off := h.data_offset + sf * h.block_align
+    out.resize_zero(cnt)
+    if cnt == 0 { << 0 }
+    if h.audio_format == 1 && h.bits_per_sample == 8 {
+        inv := f32(1.0 / 128.0)
+        unsafe {
+            base := ffi.offset(m.raw_ptr(), byte_off)
+            for i in 0:cnt {
+                out[i] = f32(int(ffi.read_u8(base, i)) - 128) * inv
+            }
+        }
+    } else if h.audio_format == 1 && h.bits_per_sample == 16 {
+        inv := f32(1.0 / 32768.0)
+        unsafe {
+            base := ffi.offset(m.raw_ptr(), byte_off)
+            for i in 0:cnt {
+                out[i] = f32(int(ffi.read_i16(base, i * 2))) * inv
+            }
+        }
+    } else if h.audio_format == 1 && h.bits_per_sample == 24 {
+        inv := f32(1.0 / 8388608.0)
+        unsafe {
+            base := ffi.offset(m.raw_ptr(), byte_off)
+            for i in 0:cnt {
+                o := i * 3
+                $s := int(ffi.read_u8(base, o)) | (int(ffi.read_u8(base, o + 1)) << 8) | (int(ffi.read_u8(base, o + 2)) << 16)
+                if s >= 8388608 { s -= 16777216 }
+                out[i] = f32(s) * inv
+            }
+        }
+    } else if h.audio_format == 1 && h.bits_per_sample == 32 {
+        inv := 1.0 / 2147483648.0
+        unsafe {
+            base := ffi.offset(m.raw_ptr(), byte_off)
+            for i in 0:cnt {
+                out[i] = f32(f64(int(ffi.read_i32(base, i * 4))) * inv)
+            }
+        }
+    } else if h.audio_format == 3 && h.bits_per_sample == 32 {
+        unsafe {
+            ffi.memcpy(ffi.f32_mut_ptr(out), ffi.offset(m.raw_ptr(), byte_off), cnt * 4)
+        }
+    } else if h.audio_format == 3 && h.bits_per_sample == 64 {
+        for i in 0:cnt {
+            o := byte_off + i * 8
+            lo := rd_u32_le(m, o)
+            hi := rd_u32_le(m, o + 4)
+            bits := (hi << 32) | (lo & 0xFFFFFFFF)
+            out[i] = f32(math.float64_from_bits(bits))
+        }
+    }
+    << nf
+}
+
 pub fn read_wav_file(path string) WavAudio {
     $m := mmap.open(path + "") >>>
     sz := m.len()

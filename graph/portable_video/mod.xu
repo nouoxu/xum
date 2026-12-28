@@ -1693,7 +1693,7 @@ pub fn run_portable_transcode_parallel(spec &ir.TranscodeSpec) PortableParallelR
     $results := []PvChunkResult{}
     for i in 0:chunks.len {
         c := chunks[i]
-        vp := spec.output_path + ".xum_pchunk_" + strconv.itoa(c.id) + ".tmp"
+        vp := platform.unique_temp_path(platform.dir_of(&spec.output_path), ".xum_pchunk_" + strconv.itoa(c.id), ".tmp")
         vdat_paths.push(vp + "")
         results.push(make_err_chunk_res(c.id, "pending"))
     }
@@ -1746,7 +1746,7 @@ pub fn run_portable_transcode_parallel(spec &ir.TranscodeSpec) PortableParallelR
             }
         }
     }
-    if procs > 1 {
+    if procs > 1 && platform.should_manage_cli_scheduler() {
         pool.stop_scheduler()
     }
     if first_err.len > 0 {
@@ -1805,6 +1805,12 @@ pub fn run_portable_transcode_parallel(spec &ir.TranscodeSpec) PortableParallelR
         cs := &parsed_samples[ci]
         min_p := chunk_min_pts[ci]
         $chunk_dur := 0
+        if vs.samples.len > 0 && chunks[ci].start_sample >= 0 && chunks[ci].start_sample < vs.samples.len {
+            src_start_dts := vs.samples[chunks[ci].start_sample].dts - vs.samples[0].dts
+            if src_start_dts > dts_cursor && (src_start_dts - dts_cursor) > (vs.timebase.den / 10) {
+                dts_cursor = src_start_dts
+            }
+        }
         for j in 0:cs.len {
             e := cs[j]
             new_dts := dts_cursor + e.dts

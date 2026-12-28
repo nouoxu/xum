@@ -17,9 +17,13 @@ fn ensure_loaded() bool {
     unsafe {
         st := ffi.process_slot_get_or_alloc(&KEY_XUM_AV1, 64)
         if ffi.is_null(st) { << false }
-        cur := ffi.read_i64(st, OFF_LOADED)
-        if cur == 1 { << true }
-        if cur == -1 { << false }
+        lp := ffi.offset(st, OFF_LOADED)
+        while true {
+            cur := atomic_load(lp)
+            if cur == 1 { << true }
+            if cur == -1 { << false }
+            if atomic_cas(lp, 0, 2) { <- }
+        }
 
         cands := platform.native_lib_candidates("XUM_AV1_LIB", "xum_av1_plugin")
         for i in 0:cands.len {
@@ -31,12 +35,12 @@ fn ensure_loaded() bool {
             if !ffi.is_null(fe) && !ffi.is_null(fd) {
                 ffi.write_ptr(st, OFF_ENC_AVAIL, fe)
                 ffi.write_ptr(st, OFF_DEC_AVAIL, fd)
-                ffi.write_i64(st, OFF_LOADED, 1)
+                atomic_store(lp, 1)
                 << true
             }
             _ := ffi.dlclose(h)
         }
-        ffi.write_i64(st, OFF_LOADED, -1)
+        atomic_store(lp, -1)
         << false
     }
 }

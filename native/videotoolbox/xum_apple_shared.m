@@ -33,15 +33,27 @@ CMVideoFormatDescriptionRef make_format_desc(int32_t codec, int32_t w, int32_t h
 
 typedef struct {
     uint64_t hash;
+    void *lib_retained;
+} XumLibCacheEntry;
+
+typedef struct {
+    uint64_t hash;
     void *pso_retained;
 } XumPsoCacheEntry;
 
 static pthread_mutex_t g_pso_lock = PTHREAD_MUTEX_INITIALIZER;
+static XumLibCacheEntry g_lib_cache[32];
+static int g_lib_cache_count = 0;
 static XumPsoCacheEntry g_pso_cache[32];
 static int g_pso_cache_count = 0;
 
-static uint64_t xum_fnv1a_64(const char *s, int64_t len, const char *tag) {
+static uint64_t xum_fnv1a_64_dev(id<MTLDevice> dev, const char *s, int64_t len, const char *tag) {
     uint64_t h = 14695981039346656037ULL;
+    uint64_t dval = (uint64_t)(uintptr_t)(__bridge void *)dev;
+    for (int i = 0; i < 8; i++) {
+        h ^= (dval >> (i * 8)) & 0xFFu;
+        h *= 1099511628211ULL;
+    }
     for (int64_t i = 0; i < len; i++) {
         h ^= (uint8_t)s[i];
         h *= 1099511628211ULL;
@@ -59,7 +71,7 @@ id<MTLComputePipelineState> xum_compile_cached_pso(
     id<MTLDevice> dev, const char *msl_src, int64_t msl_len, const char *fn_name,
     char *err_buf, int64_t err_cap)
 {
-    uint64_t key = xum_fnv1a_64(msl_src, msl_len, fn_name);
+    uint64_t key = xum_fnv1a_64_dev(dev, msl_src, msl_len, fn_name);
     pthread_mutex_lock(&g_pso_lock);
     for (int i = 0; i < g_pso_cache_count; i++) {
         if (g_pso_cache[i].hash == key && g_pso_cache[i].pso_retained) {
@@ -70,16 +82,43 @@ id<MTLComputePipelineState> xum_compile_cached_pso(
     }
     pthread_mutex_unlock(&g_pso_lock);
 
-    NSString *srcStr = [[NSString alloc] initWithBytes:msl_src length:(NSUInteger)msl_len encoding:NSUTF8StringEncoding];
-    NSError *mtlErr = nil;
-    MTLCompileOptions *opts = [MTLCompileOptions new];
-    id<MTLLibrary> lib = [dev newLibraryWithSource:srcStr options:opts error:&mtlErr];
-    if (!lib) {
-        if (err_buf && err_cap > 0) {
-            snprintf(err_buf, (size_t)err_cap, "Metal shader compile failed: %s",
-                     mtlErr ? [[mtlErr localizedDescription] UTF8String] : "unknown");
+    uint64_t lib_key = xum_fnv1a_64_dev(dev, msl_src, msl_len, NULL);
+    id<MTLLibrary> lib = nil;
+    pthread_mutex_lock(&g_pso_lock);
+    for (int i = 0; i < g_lib_cache_count; i++) {
+        if (g_lib_cache[i].hash == lib_key && g_lib_cache[i].lib_retained) {
+            lib = (__bridge id<MTLLibrary>)g_lib_cache[i].lib_retained;
+            break;
         }
-        return nil;
+    }
+    pthread_mutex_unlock(&g_pso_lock);
+
+    NSError *mtlErr = nil;
+    if (!lib) {
+        NSString *srcStr = [[NSString alloc] initWithBytes:msl_src length:(NSUInteger)msl_len encoding:NSUTF8StringEncoding];
+        MTLCompileOptions *opts = [MTLCompileOptions new];
+        lib = [dev newLibraryWithSource:srcStr options:opts error:&mtlErr];
+        if (!lib) {
+            if (err_buf && err_cap > 0) {
+                snprintf(err_buf, (size_t)err_cap, "Metal shader compile failed: %s",
+                         mtlErr ? [[mtlErr localizedDescription] UTF8String] : "unknown");
+            }
+            return nil;
+        }
+        pthread_mutex_lock(&g_pso_lock);
+        int dup_lib = 0;
+        for (int i = 0; i < g_lib_cache_count; i++) {
+            if (g_lib_cache[i].hash == lib_key) { dup_lib = 1; break; }
+        }
+        if (!dup_lib) {
+            int lslot = (g_lib_cache_count < 32) ? g_lib_cache_count++ : (int)(lib_key % 32ULL);
+            if (g_lib_cache[lslot].lib_retained) {
+                CFRelease(g_lib_cache[lslot].lib_retained);
+            }
+            g_lib_cache[lslot].hash = lib_key;
+            g_lib_cache[lslot].lib_retained = (void *)CFBridgingRetain(lib);
+        }
+        pthread_mutex_unlock(&g_pso_lock);
     }
     NSString *fnStr = [NSString stringWithUTF8String:fn_name];
     id<MTLFunction> fn = [lib newFunctionWithName:fnStr];
@@ -164,6 +203,13 @@ id<MTLComputePipelineState> xum_compile_cached_pso(
     }
 
     pthread_mutex_lock(&g_pso_lock);
+    for (int i = 0; i < g_pso_cache_count; i++) {
+        if (g_pso_cache[i].hash == key && g_pso_cache[i].pso_retained) {
+            id<MTLComputePipelineState> existing = (__bridge id<MTLComputePipelineState>)g_pso_cache[i].pso_retained;
+            pthread_mutex_unlock(&g_pso_lock);
+            return existing;
+        }
+    }
     int slot = (g_pso_cache_count < 32) ? g_pso_cache_count++ : (int)(key % 32ULL);
     if (g_pso_cache[slot].pso_retained) {
         CFRelease(g_pso_cache[slot].pso_retained);

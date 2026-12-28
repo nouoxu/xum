@@ -1192,7 +1192,7 @@ int64_t xum_apple_save_rgb24_image(const char *out_path, const uint8_t *rgb,
         }
     });
     if (!p_create || !p_add || !p_finalize) return -1;
-
+    @autoreleasepool {
     size_t row_bytes = (size_t)w * 3;
     size_t total_bytes = row_bytes * (size_t)h;
     CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
@@ -1255,4 +1255,5 @@ int64_t xum_apple_save_rgb24_image(const char *out_path, const uint8_t *rgb,
         return (int64_t)st.st_size;
     }
     return 1;
+    }
 }

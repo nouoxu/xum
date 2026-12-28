@@ -17,6 +17,7 @@ rtp #"github.com/xulang-org/xum/protocol/rtp"
 udp #"github.com/xulang-org/xum/protocol/udp"
 live #"github.com/xulang-org/xum/protocol/live"
 relay #"github.com/xulang-org/xum/protocol/relay"
+avatar #"github.com/xulang-org/xum/protocol/avatar"
 studio #"github.com/xulang-org/xum/protocol/studio"
 ir #"github.com/xulang-org/xum/graph/ir"
 backend #"github.com/xulang-org/xum/graph/backend"
@@ -64,14 +65,14 @@ fn parse_transcode_args(args &[]string, require_output bool) ParsedCliSpec {
         if a == "--pipeline" && scan + 1 < args.len {
             xun_path = args[scan + 1] + ""
             <-
-        } else if !strings.has_prefix(&a, "-") {
+        } else if (a == "-o" || a == "--output") && scan + 1 < args.len {
+            scan += 1
+        } else if !strings.has_prefix(&a, "-") && xun_path.len == 0 {
             low := strings.to_lower(&a)
             if strings.has_suffix(&low, ".xun") {
                 xun_path = a + ""
                 <-
             }
-            // Skip flag values for next check
-            <-
         }
         scan += 1
     }
@@ -744,7 +745,7 @@ fn cmd_pull(args &[]string) int {
         $ts_dst := out_p + ""
         $need_remux := false
         if !out_is_ts {
-            ts_dst = platform.join_path(platform.temp_dir(), "xum_pull_ts_" + strconv.itoa(os.getpid()) + ".ts")
+            ts_dst = platform.unique_temp_path(platform.temp_dir(), "xum_pull_ts", ".ts")
             need_remux = true
         }
         $rx_bytes := 0
@@ -866,7 +867,7 @@ fn cmd_push(args &[]string) int {
         $ts_src := in_p + ""
         $rm_ts := false
         if !in_is_ts {
-            ts_src = platform.join_path(platform.temp_dir(), "xum_push_ts_" + strconv.itoa(os.getpid()) + ".ts")
+            ts_src = platform.unique_temp_path(platform.temp_dir(), "xum_push_ts", ".ts")
             rm_ts = true
             ro := detect.RemuxOptions{
                 input_path: in_p + "",
@@ -910,7 +911,7 @@ fn cmd_push(args &[]string) int {
         $mp4_src := in_p + ""
         $rm_mp4 := false
         if !in_is_mp4 {
-            mp4_src = platform.join_path(platform.temp_dir(), "xum_push_mp4_" + strconv.itoa(os.getpid()) + ".mp4")
+            mp4_src = platform.unique_temp_path(platform.temp_dir(), "xum_push_mp4", ".mp4")
             rm_mp4 = true
             ro := detect.RemuxOptions{
                 input_path: in_p + "",
@@ -1546,6 +1547,9 @@ fn cmd_serve(args &[]string) int {
         } else if (a == "--port" || a == "-p") && i + 1 < args.len {
             i += 1
             addr = "127.0.0.1:" + args[i]
+        } else if strings.has_prefix(&a, "-") {
+            eprintln("xum serve: unknown flag " + a)
+            << 2
         }
         i += 1
     }
@@ -1865,6 +1869,18 @@ fn cmd_live_ctl(args &[]string) int {
     } else if sub == "sign" && pos.len >= 2 {
         pq = "/api/live/sign?key=" + ctl_url_enc(&pos[1])
         if pos.len >= 3 { pq = pq + "&ttl=" + ctl_url_enc(&pos[2]) }
+    } else if sub == "avatar-state" {
+        if pos.len >= 2 { pq = "/api/live/avatar_state?key=" + ctl_url_enc(&pos[1]) }
+        else { pq = "/api/live/avatar_state" }
+    } else if sub == "avatar" && pos.len >= 2 {
+        method = "POST"
+        pq = "/api/live/avatar_ctrl?key=" + ctl_url_enc(&pos[1])
+        if pos.len >= 3 { pq = pq + "&emotion=" + ctl_url_enc(&pos[2]) }
+        if pos.len >= 4 { pq = pq + "&bg=" + ctl_url_enc(&pos[3]) }
+        if pos.len >= 5 { pq = pq + "&yaw=" + ctl_url_enc(&pos[4]) }
+        if pos.len >= 6 { pq = pq + "&pitch=" + ctl_url_enc(&pos[5]) }
+        if pos.len >= 7 { pq = pq + "&jaw=" + ctl_url_enc(&pos[6]) }
+        if pos.len >= 8 { pq = pq + "&smile=" + ctl_url_enc(&pos[7]) }
     } else {
         eprintln("xum live ctl: unknown or incomplete command '" + sub + "'")
         << 2
@@ -1907,6 +1923,13 @@ fn cmd_live(args &[]string) int {
     $logo_p := ""
     $logo_pos := "tr"
     $logo_op := 0.85
+    $avatar_model := ""
+    $avatar_params := ""
+    $avatar_emotion := ""
+    $avatar_bg := ""
+    $avatar_track := ""
+    $avatar_ctl := ""
+    $avatar_ctl_key := "avatar"
     $abr_dir := ""
     $ladder_spec := ""
     $verbose := false
@@ -2006,6 +2029,27 @@ fn cmd_live(args &[]string) int {
                 eprintln("xum live: invalid --logo-opacity: " + e.msg())
                 << 2
             }
+        } else if a == "--avatar-model" && i + 1 < args.len {
+            i += 1
+            avatar_model = args[i] + ""
+        } else if a == "--avatar-params" && i + 1 < args.len {
+            i += 1
+            avatar_params = args[i] + ""
+        } else if a == "--avatar-emotion" && i + 1 < args.len {
+            i += 1
+            avatar_emotion = args[i] + ""
+        } else if a == "--avatar-bg" && i + 1 < args.len {
+            i += 1
+            avatar_bg = args[i] + ""
+        } else if a == "--avatar-track" && i + 1 < args.len {
+            i += 1
+            avatar_track = args[i] + ""
+        } else if a == "--avatar-ctl" && i + 1 < args.len {
+            i += 1
+            avatar_ctl = args[i] + ""
+        } else if a == "--avatar-ctl-key" && i + 1 < args.len {
+            i += 1
+            avatar_ctl_key = args[i] + ""
         } else if a == "--ladder" && i + 1 < args.len {
             i += 1
             ladder_spec = args[i] + ""
@@ -2037,6 +2081,9 @@ fn cmd_live(args &[]string) int {
             loop_on = true
         } else if a == "--verbose" || a == "-v" {
             verbose = true
+        } else if strings.has_prefix(&a, "-") {
+            eprintln("xum live: unknown flag " + a)
+            << 2
         }
         i += 1
     }
@@ -2068,6 +2115,13 @@ fn cmd_live(args &[]string) int {
             logo_path: logo_p + "",
             logo_pos: logo_pos + "",
             logo_opacity: logo_op,
+            avatar_model: avatar_model + "",
+            avatar_params: avatar_params + "",
+            avatar_emotion: avatar_emotion + "",
+            avatar_bg: avatar_bg + "",
+            avatar_track: avatar_track + "",
+            avatar_ctl: avatar_ctl + "",
+            avatar_ctl_key: avatar_ctl_key + "",
             renditions: rends,
             verbose: verbose
         }
@@ -2114,7 +2168,7 @@ fn cmd_live(args &[]string) int {
         << 0
     }
 
-    is_gen_src := strings.has_prefix(&low_src, "lavfi:") || strings.has_prefix(&low_src, "capture:") ||
+    is_gen_src := avatar.is_avatar_source(&src) || strings.has_prefix(&low_src, "lavfi:") || strings.has_prefix(&low_src, "capture:") ||
                   strings.has_prefix(&low_src, "avfoundation:") || strings.has_prefix(&low_src, "x11grab:") ||
                   strings.has_prefix(&low_src, "gdigrab:") || low_src == "testsrc" ||
                   low_src == "testsrc2" || low_src == "smptebars" || low_src == "color"
@@ -2162,6 +2216,13 @@ fn cmd_live(args &[]string) int {
         logo_path: logo_p + "",
         logo_pos: logo_pos + "",
         logo_opacity: logo_op,
+        avatar_model: avatar_model + "",
+        avatar_params: avatar_params + "",
+        avatar_emotion: avatar_emotion + "",
+        avatar_bg: avatar_bg + "",
+        avatar_track: avatar_track + "",
+        avatar_ctl: avatar_ctl + "",
+        avatar_ctl_key: avatar_ctl_key + "",
         sinks: sinks,
         timeout_ms: 8000,
         verbose: verbose,

@@ -14,6 +14,7 @@ platform #"github.com/xulang-org/xum/core/platform"
 // offsets and RLE-coalesced `stsc` multi-sample chunks.
 
 const MUX_STAGE_BYTES = 4194304
+const MAX_CACHED_MAPS = 32
 
 struct MuxBufferedWriter {
     fd int
@@ -1186,6 +1187,29 @@ fn build_moov_single_pass_plain(streams &[]media.StreamInfo, chunk_offsets &[][]
     << build_moov_single_pass(streams, chunk_offsets, chunk_counts, &empty_u, ftyp_len)
 }
 
+fn rm_mux_quiet(p string) {
+    if p.len > 0 {
+        os.remove(p + "") >>> (err) {
+            _ := err.msg()
+            <<
+        }
+    }
+}
+
+fn close_mux_file_quiet(f $&os.File) {
+    f.close() >>> (err) {
+        _ := err.msg()
+        <<
+    }
+}
+
+fn close_mux_map_quiet(m $&mmap.Mapping) {
+    m.close() >>> (err) {
+        _ := err.msg()
+        <<
+    }
+}
+
 pub fn write_faststart_tagged(src_a &mmap.Mapping, src_b &mmap.Mapping, has_b bool,
                               streams &[]media.StreamInfo, stream_srcs &[]int,
                               extra &Mp4ExtraMeta, out_path string) int {
@@ -1270,11 +1294,31 @@ pub fn write_faststart_tagged_with_brand(src_a &mmap.Mapping, src_b &mmap.Mappin
     mdat_hdr.put_fourcc("mdat")
     mdat_hdr.put_u64(16 + mdat_payload)
 
-    $fout := os.create(out_path + "") >>>
-    $mw := new_mux_writer(&fout) >>>
-    _ := mux_write_slice($&mw, &ftyp_box) >>>
-    _ := mux_write_slice($&mw, &moov_final) >>>
-    _ := mux_write_slice($&mw, &mdat_hdr.buf) >>>
+    stage_p := platform.stage_output_path(out_path + "")
+    $fout := os.create(stage_p + "") >>>
+    $mw := new_mux_writer(&fout) >>> (err) {
+        close_mux_file_quiet($&fout)
+        rm_mux_quiet(stage_p + "")
+        >> errors.new(err.msg())
+    }
+    _ := mux_write_slice($&mw, &ftyp_box) >>> (err) {
+        close_mux_writer($&mw)
+        close_mux_file_quiet($&fout)
+        rm_mux_quiet(stage_p + "")
+        >> errors.new(err.msg())
+    }
+    _ := mux_write_slice($&mw, &moov_final) >>> (err) {
+        close_mux_writer($&mw)
+        close_mux_file_quiet($&fout)
+        rm_mux_quiet(stage_p + "")
+        >> errors.new(err.msg())
+    }
+    _ := mux_write_slice($&mw, &mdat_hdr.buf) >>> (err) {
+        close_mux_writer($&mw)
+        close_mux_file_quiet($&fout)
+        rm_mux_quiet(stage_p + "")
+        >> errors.new(err.msg())
+    }
 
     $i := 0
     while i < plan_off.len {
@@ -1288,15 +1332,37 @@ pub fn write_faststart_tagged_with_brand(src_a &mmap.Mapping, src_b &mmap.Mappin
         }
         if rl > 0 {
             if rs == 1 && has_b {
-                _ := mux_write_mmap($&mw, src_b, &fout, ro, rl) >>>
+                _ := mux_write_mmap($&mw, src_b, &fout, ro, rl) >>> (err) {
+                    close_mux_writer($&mw)
+                    close_mux_file_quiet($&fout)
+                    rm_mux_quiet(stage_p + "")
+                    >> errors.new(err.msg())
+                }
             } else {
-                _ := mux_write_mmap($&mw, src_a, &fout, ro, rl) >>>
+                _ := mux_write_mmap($&mw, src_a, &fout, ro, rl) >>> (err) {
+                    close_mux_writer($&mw)
+                    close_mux_file_quiet($&fout)
+                    rm_mux_quiet(stage_p + "")
+                    >> errors.new(err.msg())
+                }
             }
         }
     }
-    _ := flush_mux_writer($&mw) >>>
+    _ := flush_mux_writer($&mw) >>> (err) {
+        close_mux_writer($&mw)
+        close_mux_file_quiet($&fout)
+        rm_mux_quiet(stage_p + "")
+        >> errors.new(err.msg())
+    }
     close_mux_writer($&mw)
-    fout.close() >>>
+    fout.close() >>> (err) {
+        rm_mux_quiet(stage_p + "")
+        >> errors.new(err.msg())
+    }
+    _ := platform.commit_temp_file(stage_p + "", out_path + "") >>> (err) {
+        rm_mux_quiet(stage_p + "")
+        >> errors.new(err.msg())
+    }
     << ftyp_box.len + moov_final.len + 16 + mdat_payload
 }
 
@@ -1579,11 +1645,31 @@ fn write_faststart_dual_brand(src0 &mmap.Mapping, src1 &mmap.Mapping, streams &[
     mdat_hdr.put_fourcc("mdat")
     mdat_hdr.put_u64(16 + mdat_payload)
 
-    $fout := os.create(out_path + "") >>>
-    $mw := new_mux_writer(&fout) >>>
-    _ := mux_write_slice($&mw, &ftyp_box) >>>
-    _ := mux_write_slice($&mw, &moov_final) >>>
-    _ := mux_write_slice($&mw, &mdat_hdr.buf) >>>
+    stage_p := platform.stage_output_path(out_path + "")
+    $fout := os.create(stage_p + "") >>>
+    $mw := new_mux_writer(&fout) >>> (err) {
+        close_mux_file_quiet($&fout)
+        rm_mux_quiet(stage_p + "")
+        >> errors.new(err.msg())
+    }
+    _ := mux_write_slice($&mw, &ftyp_box) >>> (err) {
+        close_mux_writer($&mw)
+        close_mux_file_quiet($&fout)
+        rm_mux_quiet(stage_p + "")
+        >> errors.new(err.msg())
+    }
+    _ := mux_write_slice($&mw, &moov_final) >>> (err) {
+        close_mux_writer($&mw)
+        close_mux_file_quiet($&fout)
+        rm_mux_quiet(stage_p + "")
+        >> errors.new(err.msg())
+    }
+    _ := mux_write_slice($&mw, &mdat_hdr.buf) >>> (err) {
+        close_mux_writer($&mw)
+        close_mux_file_quiet($&fout)
+        rm_mux_quiet(stage_p + "")
+        >> errors.new(err.msg())
+    }
 
     $i := 0
     while i < plan_src_off.len {
@@ -1597,15 +1683,37 @@ fn write_faststart_dual_brand(src0 &mmap.Mapping, src1 &mmap.Mapping, streams &[
         }
         if run_len > 0 {
             if run_sid == 1 {
-                _ := mux_write_mmap($&mw, src1, &fout, run_off, run_len) >>>
+                _ := mux_write_mmap($&mw, src1, &fout, run_off, run_len) >>> (err) {
+                    close_mux_writer($&mw)
+                    close_mux_file_quiet($&fout)
+                    rm_mux_quiet(stage_p + "")
+                    >> errors.new(err.msg())
+                }
             } else {
-                _ := mux_write_mmap($&mw, src0, &fout, run_off, run_len) >>>
+                _ := mux_write_mmap($&mw, src0, &fout, run_off, run_len) >>> (err) {
+                    close_mux_writer($&mw)
+                    close_mux_file_quiet($&fout)
+                    rm_mux_quiet(stage_p + "")
+                    >> errors.new(err.msg())
+                }
             }
         }
     }
-    _ := flush_mux_writer($&mw) >>>
+    _ := flush_mux_writer($&mw) >>> (err) {
+        close_mux_writer($&mw)
+        close_mux_file_quiet($&fout)
+        rm_mux_quiet(stage_p + "")
+        >> errors.new(err.msg())
+    }
     close_mux_writer($&mw)
-    fout.close() >>>
+    fout.close() >>> (err) {
+        rm_mux_quiet(stage_p + "")
+        >> errors.new(err.msg())
+    }
+    _ := platform.commit_temp_file(stage_p + "", out_path + "") >>> (err) {
+        rm_mux_quiet(stage_p + "")
+        >> errors.new(err.msg())
+    }
     << ftyp_box.len + moov_final.len + 16 + mdat_payload
 }
 
@@ -1702,17 +1810,36 @@ pub fn write_faststart_multi(file_paths &[]string, sample_file_id &[][]int, stre
     mdat_hdr.put_fourcc("mdat")
     mdat_hdr.put_u64(16 + mdat_payload)
 
-    $fout := os.create(out_path + "") >>>
-    $mw := new_mux_writer(&fout) >>>
-    _ := mux_write_slice($&mw, &ftyp_box) >>>
-    _ := mux_write_slice($&mw, &moov_final) >>>
-    _ := mux_write_slice($&mw, &mdat_hdr.buf) >>>
-
-    $open_fid := 0
-    $cur_map := mmap.open(file_paths[0] + "") >>> (err) {
-        close_mux_writer($&mw)
+    stage_p := platform.stage_output_path(out_path + "")
+    $fout := os.create(stage_p + "") >>>
+    $mw := new_mux_writer(&fout) >>> (err) {
+        close_mux_file_quiet($&fout)
+        rm_mux_quiet(stage_p + "")
         >> errors.new(err.msg())
     }
+    _ := mux_write_slice($&mw, &ftyp_box) >>> (err) {
+        close_mux_writer($&mw)
+        close_mux_file_quiet($&fout)
+        rm_mux_quiet(stage_p + "")
+        >> errors.new(err.msg())
+    }
+    _ := mux_write_slice($&mw, &moov_final) >>> (err) {
+        close_mux_writer($&mw)
+        close_mux_file_quiet($&fout)
+        rm_mux_quiet(stage_p + "")
+        >> errors.new(err.msg())
+    }
+    _ := mux_write_slice($&mw, &mdat_hdr.buf) >>> (err) {
+        close_mux_writer($&mw)
+        close_mux_file_quiet($&fout)
+        rm_mux_quiet(stage_p + "")
+        >> errors.new(err.msg())
+    }
+
+    // Pool up to 32 open input mmaps to avoid 300k+ open/mmap/munmap/close syscalls during interleaved muxing
+    $cache_fids := []int{}
+    $cache_maps := []mmap.Mapping{}
+    $w_err := ""
     $i := 0
     while i < plan_off.len {
         run_fid := plan_fid[i]
@@ -1724,21 +1851,59 @@ pub fn write_faststart_multi(file_paths &[]string, sample_file_id &[][]int, stre
             i += 1
         }
         if run_sz > 0 {
-            if run_fid != open_fid {
-                cur_map.close() >>>
-                cur_map = mmap.open(file_paths[run_fid] + "") >>> (err) {
-                    close_mux_writer($&mw)
-                    >> errors.new(err.msg())
+            $slot := -1
+            for ci in 0:cache_fids.len {
+                if cache_fids[ci] == run_fid {
+                    slot = ci
+                    <-
                 }
-                open_fid = run_fid
             }
-            _ := mux_write_mmap($&mw, &cur_map, &fout, run_off, run_sz) >>>
+            if slot < 0 {
+                if cache_fids.len >= MAX_CACHED_MAPS {
+                    for ci in 0:cache_maps.len {
+                        close_mux_map_quiet($&cache_maps[ci])
+                    }
+                    cache_maps = []mmap.Mapping{}
+                    cache_fids = []int{}
+                }
+                nm := mmap.open(file_paths[run_fid] + "") >>> (err) {
+                    w_err = err.msg()
+                    <-
+                }
+                slot = cache_fids.len
+                cache_fids.push(run_fid)
+                cache_maps.push(nm)
+            }
+            _ := mux_write_mmap($&mw, &cache_maps[slot], &fout, run_off, run_sz) >>> (err) {
+                w_err = err.msg()
+                <-
+            }
         }
     }
-    cur_map.close() >>>
-    _ := flush_mux_writer($&mw) >>>
+    for ci in 0:cache_maps.len {
+        close_mux_map_quiet($&cache_maps[ci])
+    }
+    if w_err.len > 0 {
+        close_mux_writer($&mw)
+        close_mux_file_quiet($&fout)
+        rm_mux_quiet(stage_p + "")
+        >> errors.new(w_err)
+    }
+    _ := flush_mux_writer($&mw) >>> (err) {
+        close_mux_writer($&mw)
+        close_mux_file_quiet($&fout)
+        rm_mux_quiet(stage_p + "")
+        >> errors.new(err.msg())
+    }
     close_mux_writer($&mw)
-    fout.close() >>>
+    fout.close() >>> (err) {
+        rm_mux_quiet(stage_p + "")
+        >> errors.new(err.msg())
+    }
+    _ := platform.commit_temp_file(stage_p + "", out_path + "") >>> (err) {
+        rm_mux_quiet(stage_p + "")
+        >> errors.new(err.msg())
+    }
     << ftyp_box.len + moov_final.len + 16 + mdat_payload
 }
 

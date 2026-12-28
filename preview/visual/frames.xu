@@ -263,7 +263,7 @@ pub fn export_frames(opts &FramesOptions) FramesReport {
             inflight -= 1
             if r.ok { exported += 1 tot_bytes += r.bytes }
         }
-        if procs > 1 { pool.stop_scheduler() }
+        if procs > 1 && platform.should_manage_cli_scheduler() { pool.stop_scheduler() }
         src.close()
         << FramesReport{
             input_path: opts.input_path + "",
@@ -298,7 +298,7 @@ pub fn export_frames(opts &FramesOptions) FramesReport {
     $loop_err := ""
     if use_apple {
         $dec := hw.open_apple_decoder_rgb24(vs.codec, vs.width, vs.height, &vs.extradata, vs.has_bframes, dw, dh) >>> (err) {
-            if procs > 1 { pool.stop_scheduler() }
+            if procs > 1 && platform.should_manage_cli_scheduler() { pool.stop_scheduler() }
             src.close()
             >> errors.new(err.msg())
         }
@@ -387,7 +387,7 @@ pub fn export_frames(opts &FramesOptions) FramesReport {
     } else {
         mode_lbl = "sw-rgb24-fps"
         $pdec := hw.open_portable_video_decoder(vs.codec, vs.width, vs.height, &vs.extradata, dw, dh) >>> (err) {
-            if procs > 1 { pool.stop_scheduler() }
+            if procs > 1 && platform.should_manage_cli_scheduler() { pool.stop_scheduler() }
             src.close()
             >> errors.new(err.msg())
         }
@@ -468,7 +468,7 @@ pub fn export_frames(opts &FramesOptions) FramesReport {
         inflight -= 1
         if r.ok { exported += 1 tot_bytes += r.bytes }
     }
-    if procs > 1 { pool.stop_scheduler() }
+    if procs > 1 && platform.should_manage_cli_scheduler() { pool.stop_scheduler() }
     src.close()
     if loop_err.len > 0 {
         >> errors.new("xum frames: " + loop_err)

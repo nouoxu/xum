@@ -3,9 +3,12 @@ export PATH
 
 XU_DEV_ROOT ?= $(shell python3 tools/find_xu_sdk.py --print-root --fallback)
 XU ?= $(XU_DEV_ROOT)/bin/xu
-XU_ENV := XU_ROOT="$(XU_DEV_ROOT)" XU_STDLIB_ROOT="$(XU_DEV_ROOT)/src" XUPATH="$(XU_DEV_ROOT)/src"
+JOBS ?= $(shell sysctl -n hw.ncpu 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 8)
+XU_ENV := XU_ROOT="$(XU_DEV_ROOT)" XU_STDLIB_ROOT="$(XU_DEV_ROOT)/src" XUPATH="$(XU_DEV_ROOT)/src" XU_JOBS="$(JOBS)"
+XU_BUILD_FLAGS ?= -j $(JOBS) --ic --size -s
+XU_FAST_FLAGS ?= --ic --fast
 
-.PHONY: sdk-check native build check test bench bench-m1 bench-m2 bench-m3 bench-m4 bench-m5 bench-m6 bench-m7 bench-m8 bench-m9 bench-m10 bench-m11 bench-m12 bench-m13 bench-m14 bench-m15 bench-m16 bench-m17 bench-m18 bench-m19 bench-m20 bench-m21 bench-m22 bench-m23 bench-m24 bench-m25 bench-m26 bench-m27 bench-m28 bench-m29 bench-m30 bench-m31 bench-m32 bench-m33 bench-m34 bench-m35 bench-m36 bench-m37 bench-m38 bench-m39 bench-m40 bench-m41 bench-m42 bench-m43 bench-m44 bench-m45 bench-m46 bench-m47 bench-compat bench-agent bench-ffmpeg bench-linux build-linux build-windows verify-all clean
+.PHONY: sdk-check native build build-dev check test bench bench-m1 bench-m2 bench-m3 bench-m4 bench-m5 bench-m6 bench-m7 bench-m8 bench-m9 bench-m10 bench-m11 bench-m12 bench-m13 bench-m14 bench-m15 bench-m16 bench-m17 bench-m18 bench-m19 bench-m20 bench-m21 bench-m22 bench-m23 bench-m24 bench-m25 bench-m26 bench-m27 bench-m28 bench-m29 bench-m30 bench-m31 bench-m32 bench-m33 bench-m34 bench-m35 bench-m36 bench-m37 bench-m38 bench-m39 bench-m40 bench-m41 bench-m42 bench-m43 bench-m44 bench-m45 bench-m46 bench-m47 bench-avatar-live bench-compat bench-agent bench-ffmpeg bench-linux build-linux build-windows verify-all clean
 
 sdk-check:
 	@python3 tools/find_xu_sdk.py --verify "$(XU_DEV_ROOT)"
@@ -14,13 +17,16 @@ native:
 	python3 native/build.py
 
 build: sdk-check native
-	$(XU_ENV) $(XU) build cmd/xum/main.xu -o xum
+	$(XU_ENV) $(XU) build $(XU_BUILD_FLAGS) cmd/xum/main.xu -o xum
+
+build-dev: sdk-check native
+	$(XU_ENV) $(XU) build -j $(JOBS) $(XU_FAST_FLAGS) cmd/xum/main.xu -o xum
 
 check: sdk-check
 	$(XU_ENV) $(XU) check cmd/xum/main.xu
 
 test: sdk-check native
-	$(XU_ENV) $(XU) run tests/test_all.xu
+	$(XU_ENV) $(XU) run $(XU_FAST_FLAGS) tests/test_all.xu
 
 bench: build
 	python3 bench/run_m0_verify.py
@@ -166,6 +172,9 @@ bench-m46: build
 bench-m47: build
 	python3 bench/run_m47_verify.py
 
+bench-avatar-live: build
+	python3 bench/run_avatar_live_verify.py
+
 bench-compat: build
 	python3 bench/run_compat_verify.py
 
@@ -180,17 +189,17 @@ bench-linux: build-linux
 
 build-linux: sdk-check
 	python3 native/build.py --target linux --out-dir dist/linux-arm64/native
-	$(XU_ENV) $(XU) build --target linux-arm64 cmd/xum/main.xu -o dist/linux-arm64/xum
+	$(XU_ENV) $(XU) build $(XU_BUILD_FLAGS) --target linux-arm64 cmd/xum/main.xu -o dist/linux-arm64/xum
 
 build-windows: sdk-check
 	python3 native/build.py --target windows --out-dir dist/windows-x64/native
-	$(XU_ENV) $(XU) build --target windows-x64 cmd/xum/main.xu -o dist/windows-x64/xum.exe
+	$(XU_ENV) $(XU) build $(XU_BUILD_FLAGS) --target windows-x64 cmd/xum/main.xu -o dist/windows-x64/xum.exe
 
 verify-all: check build test
 	python3 bench/run_verify_all.py
 
 clean:
-	rm -rf xum dist bench/out_* .tmp* native/*.dylib native/*.so native/*.dll
+	rm -rf xum dist bench/out_* .tmp* native/*.dylib native/*.so native/*.dll native/.cache
 
 .PHONY: site site-serve
 site:

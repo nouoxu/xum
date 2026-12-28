@@ -1,5 +1,6 @@
 @"github.com/xulang-org/xum/protocol/hls"
 
+#io
 #os
 #strconv
 #strings
@@ -98,28 +99,35 @@ pub fn write_media_playlist_opts(path string, init_uri string, seg_uris &[]strin
     td := ceil_int(max_dur)
 
     pt_low := strings.to_lower(&playlist_type)
-    $m3u := "#EXTM3U\n"
-    m3u = m3u + "#EXT-X-VERSION:7\n"
-    m3u = m3u + "#EXT-X-TARGETDURATION:" + strconv.itoa(td) + "\n"
-    m3u = m3u + "#EXT-X-MEDIA-SEQUENCE:" + strconv.itoa(start_i) + "\n"
+    $m3u := io.buffer()
+    _ := m3u.write_str("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:")
+    _ := m3u.write_str(strconv.itoa(td))
+    _ := m3u.write_str("\n#EXT-X-MEDIA-SEQUENCE:")
+    _ := m3u.write_str(strconv.itoa(start_i))
+    _ := m3u.write_str("\n")
     if pt_low == "event" {
-        m3u = m3u + "#EXT-X-PLAYLIST-TYPE:EVENT\n"
+        _ := m3u.write_str("#EXT-X-PLAYLIST-TYPE:EVENT\n")
     } else if pt_low == "vod" || pt_low.len == 0 {
-        m3u = m3u + "#EXT-X-PLAYLIST-TYPE:VOD\n"
+        _ := m3u.write_str("#EXT-X-PLAYLIST-TYPE:VOD\n")
     }
-    m3u = m3u + "#EXT-X-INDEPENDENT-SEGMENTS\n"
-    m3u = m3u + "#EXT-X-MAP:URI=\"" + init_uri + "\"\n"
+    _ := m3u.write_str("#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MAP:URI=\"")
+    _ := m3u.write_str(init_uri + "")
+    _ := m3u.write_str("\"\n")
     for i in start_i:seg_uris.len {
         $sd := 1.0
         if i < seg_durs.len && seg_durs[i] > 0.001 { sd = seg_durs[i] }
-        m3u = m3u + "#EXTINF:" + fmt_f3(sd) + ",\n"
-        m3u = m3u + seg_uris[i] + "\n"
+        _ := m3u.write_str("#EXTINF:")
+        _ := m3u.write_str(fmt_f3(sd))
+        _ := m3u.write_str(",\n")
+        _ := m3u.write_str(seg_uris[i] + "")
+        _ := m3u.write_str("\n")
     }
     if pt_low == "vod" || (pt_low.len == 0 && list_size <= 0) {
-        m3u = m3u + "#EXT-X-ENDLIST\n"
+        _ := m3u.write_str("#EXT-X-ENDLIST\n")
     }
-    os.write(path + "", m3u + "") >>>
-    << m3u.len
+    payload := m3u.bytes()
+    os.write(path + "", payload + "") >>>
+    << payload.len
 }
 
 // Atomically write a live rolling-window HLS Media Playlist via `.tmp` + `os.rename`,
@@ -135,45 +143,59 @@ pub fn write_live_media_playlist_v2(path string, init_uri string, media_seq int,
     }
     td := ceil_int(max_dur)
 
-    $m3u := "#EXTM3U\n"
-    m3u = m3u + "#EXT-X-VERSION:7\n"
-    m3u = m3u + "#EXT-X-TARGETDURATION:" + strconv.itoa(td) + "\n"
-    m3u = m3u + "#EXT-X-MEDIA-SEQUENCE:" + strconv.itoa(media_seq) + "\n"
+    $m3u := io.buffer()
+    _ := m3u.write_str("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:")
+    _ := m3u.write_str(strconv.itoa(td))
+    _ := m3u.write_str("\n#EXT-X-MEDIA-SEQUENCE:")
+    _ := m3u.write_str(strconv.itoa(media_seq))
+    _ := m3u.write_str("\n")
     if playlist_type.len > 0 {
-        m3u = m3u + "#EXT-X-PLAYLIST-TYPE:" + playlist_type + "\n"
+        _ := m3u.write_str("#EXT-X-PLAYLIST-TYPE:")
+        _ := m3u.write_str(playlist_type + "")
+        _ := m3u.write_str("\n")
     }
-    m3u = m3u + "#EXT-X-INDEPENDENT-SEGMENTS\n"
-    m3u = m3u + "#EXT-X-MAP:URI=\"" + init_uri + "\"\n"
+    _ := m3u.write_str("#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MAP:URI=\"")
+    _ := m3u.write_str(init_uri + "")
+    _ := m3u.write_str("\"\n")
     if key_uri.len > 0 {
-        m3u = m3u + "#EXT-X-KEY:METHOD=AES-128,URI=\"" + key_uri + "\"\n"
+        _ := m3u.write_str("#EXT-X-KEY:METHOD=AES-128,URI=\"")
+        _ := m3u.write_str(key_uri + "")
+        _ := m3u.write_str("\"\n")
     }
     if prog_date_iso.len > 0 {
-        m3u = m3u + "#EXT-X-PROGRAM-DATE-TIME:" + prog_date_iso + "\n"
+        _ := m3u.write_str("#EXT-X-PROGRAM-DATE-TIME:")
+        _ := m3u.write_str(prog_date_iso + "")
+        _ := m3u.write_str("\n")
     } else if extra_tags.len > 0 {
-        m3u = m3u + "#EXT-X-PROGRAM-DATE-TIME:1970-01-01T00:00:00.000Z\n"
+        _ := m3u.write_str("#EXT-X-PROGRAM-DATE-TIME:1970-01-01T00:00:00.000Z\n")
     }
     for k in 0:extra_tags.len {
         if extra_tags[k].len > 0 {
-            m3u = m3u + extra_tags[k] + "\n"
+            _ := m3u.write_str(extra_tags[k] + "")
+            _ := m3u.write_str("\n")
         }
     }
     for i in 0:seg_uris.len {
         $d := 1.0
         if i < seg_durs.len && seg_durs[i] > 0.001 { d = seg_durs[i] }
-        m3u = m3u + "#EXTINF:" + fmt_f3(d) + ",\n"
-        m3u = m3u + seg_uris[i] + "\n"
+        _ := m3u.write_str("#EXTINF:")
+        _ := m3u.write_str(fmt_f3(d))
+        _ := m3u.write_str(",\n")
+        _ := m3u.write_str(seg_uris[i] + "")
+        _ := m3u.write_str("\n")
     }
     if !omit_endlist {
-        m3u = m3u + "#EXT-X-ENDLIST\n"
+        _ := m3u.write_str("#EXT-X-ENDLIST\n")
     }
+    payload := m3u.bytes()
     tmp_path := path + ".tmp"
-    os.write(tmp_path + "", m3u + "") >>>
+    os.write(tmp_path + "", payload + "") >>>
     _ := os.rename(tmp_path + "", path + "") >>> (err) {
         _ := err.msg()
-        os.write(path + "", m3u + "") >>>
-        << m3u.len
+        os.write(path + "", payload + "") >>>
+        << payload.len
     }
-    << m3u.len
+    << payload.len
 }
 
 pub fn write_live_media_playlist_enc(path string, init_uri string, media_seq int,
@@ -220,25 +242,35 @@ pub fn write_llhls_media_playlist_v2(path string, init_uri string, media_seq int
     td := ceil_int(max_dur)
     hold_back := pt * 3.0
 
-    $m3u := "#EXTM3U\n"
-    m3u = m3u + "#EXT-X-VERSION:9\n"
-    m3u = m3u + "#EXT-X-TARGETDURATION:" + strconv.itoa(td) + "\n"
-    m3u = m3u + "#EXT-X-SERVER-CONTROL:CAN-BLOCK-RELOAD=YES,PART-HOLD-BACK=" + fmt_f3(hold_back) + "\n"
-    m3u = m3u + "#EXT-X-PART-INF:PART-TARGET=" + fmt_f3(pt) + "\n"
-    m3u = m3u + "#EXT-X-MEDIA-SEQUENCE:" + strconv.itoa(media_seq) + "\n"
+    $m3u := io.buffer()
+    _ := m3u.write_str("#EXTM3U\n#EXT-X-VERSION:9\n#EXT-X-TARGETDURATION:")
+    _ := m3u.write_str(strconv.itoa(td))
+    _ := m3u.write_str("\n#EXT-X-SERVER-CONTROL:CAN-BLOCK-RELOAD=YES,PART-HOLD-BACK=")
+    _ := m3u.write_str(fmt_f3(hold_back))
+    _ := m3u.write_str("\n#EXT-X-PART-INF:PART-TARGET=")
+    _ := m3u.write_str(fmt_f3(pt))
+    _ := m3u.write_str("\n#EXT-X-MEDIA-SEQUENCE:")
+    _ := m3u.write_str(strconv.itoa(media_seq))
+    _ := m3u.write_str("\n")
     if playlist_type.len > 0 {
-        m3u = m3u + "#EXT-X-PLAYLIST-TYPE:" + playlist_type + "\n"
+        _ := m3u.write_str("#EXT-X-PLAYLIST-TYPE:")
+        _ := m3u.write_str(playlist_type + "")
+        _ := m3u.write_str("\n")
     }
-    m3u = m3u + "#EXT-X-INDEPENDENT-SEGMENTS\n"
-    m3u = m3u + "#EXT-X-MAP:URI=\"" + init_uri + "\"\n"
+    _ := m3u.write_str("#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MAP:URI=\"")
+    _ := m3u.write_str(init_uri + "")
+    _ := m3u.write_str("\"\n")
     if key_uri.len > 0 {
-        m3u = m3u + "#EXT-X-KEY:METHOD=AES-128,URI=\"" + key_uri + "\"\n"
+        _ := m3u.write_str("#EXT-X-KEY:METHOD=AES-128,URI=\"")
+        _ := m3u.write_str(key_uri + "")
+        _ := m3u.write_str("\"\n")
     }
     if extra_tags.len > 0 {
-        m3u = m3u + "#EXT-X-PROGRAM-DATE-TIME:1970-01-01T00:00:00.000Z\n"
+        _ := m3u.write_str("#EXT-X-PROGRAM-DATE-TIME:1970-01-01T00:00:00.000Z\n")
         for k in 0:extra_tags.len {
             if extra_tags[k].len > 0 {
-                m3u = m3u + extra_tags[k] + "\n"
+                _ := m3u.write_str(extra_tags[k] + "")
+                _ := m3u.write_str("\n")
             }
         }
     }
@@ -246,32 +278,42 @@ pub fn write_llhls_media_playlist_v2(path string, init_uri string, media_seq int
     for i in 0:seg_uris.len {
         $d := 1.0
         if i < seg_durs.len && seg_durs[i] > 0.001 { d = seg_durs[i] }
-        m3u = m3u + "#EXTINF:" + fmt_f3(d) + ",\n"
-        m3u = m3u + seg_uris[i] + "\n"
+        _ := m3u.write_str("#EXTINF:")
+        _ := m3u.write_str(fmt_f3(d))
+        _ := m3u.write_str(",\n")
+        _ := m3u.write_str(seg_uris[i] + "")
+        _ := m3u.write_str("\n")
     }
     for j in 0:parts.len {
         p := &parts[j]
         $pd := p.duration
         if pd <= 0.001 { pd = pt }
-        $ind := ""
-        if p.independent { ind = ",INDEPENDENT=YES" }
-        m3u = m3u + "#EXT-X-PART:DURATION=" + fmt_f3(pd) + ",URI=\"" + p.uri + "\"" + ind + "\n"
+        _ := m3u.write_str("#EXT-X-PART:DURATION=")
+        _ := m3u.write_str(fmt_f3(pd))
+        _ := m3u.write_str(",URI=\"")
+        _ := m3u.write_str(p.uri + "")
+        _ := m3u.write_str("\"")
+        if p.independent { _ := m3u.write_str(",INDEPENDENT=YES") }
+        _ := m3u.write_str("\n")
     }
     if omit_endlist && preload_uri.len > 0 {
-        m3u = m3u + "#EXT-X-PRELOAD-HINT:TYPE=PART,URI=\"" + preload_uri + "\"\n"
+        _ := m3u.write_str("#EXT-X-PRELOAD-HINT:TYPE=PART,URI=\"")
+        _ := m3u.write_str(preload_uri + "")
+        _ := m3u.write_str("\"\n")
     }
     if !omit_endlist {
-        m3u = m3u + "#EXT-X-ENDLIST\n"
+        _ := m3u.write_str("#EXT-X-ENDLIST\n")
     }
 
+    payload := m3u.bytes()
     tmp_path := path + ".tmp"
-    os.write(tmp_path + "", m3u + "") >>>
+    os.write(tmp_path + "", payload + "") >>>
     _ := os.rename(tmp_path + "", path + "") >>> (err) {
         _ := err.msg()
-        os.write(path + "", m3u + "") >>>
-        << m3u.len
+        os.write(path + "", payload + "") >>>
+        << payload.len
     }
-    << m3u.len
+    << payload.len
 }
 
 pub fn write_llhls_media_playlist_enc(path string, init_uri string, media_seq int,
@@ -319,38 +361,52 @@ pub fn write_live_dash_mpd_v2(path string, init_uri string, media_seq int,
     if seg_nums.len > 0 && seg_nums[0] > 0 { start_num = seg_nums[0] }
 
     $tot_ms := 0
-    $timeline := ""
-    $t_cur := timeline_base_ms
-    if t_cur < 0 { t_cur = 0 }
     for i in 0:seg_durs.len {
         $d_ms := int(seg_durs[i] * 1000.0 + 0.5)
         if d_ms <= 0 { d_ms = 1000 }
-        timeline = timeline + "<S t=\"" + strconv.itoa(t_cur) + "\" d=\"" + strconv.itoa(d_ms) + "\"/>"
-        t_cur += d_ms
         tot_ms += d_ms
     }
     tot_sec := f64(tot_ms) / 1000.0
     $avail := availability_start_iso + ""
     if avail.len == 0 { avail = "1970-01-01T00:00:00Z" }
 
-    $mpd_hdr := "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
-                "<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" profiles=\"urn:mpeg:dash:profile:isoff-live:2011\" "
+    $buf := io.buffer()
+    _ := buf.write_str("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" profiles=\"urn:mpeg:dash:profile:isoff-live:2011\" ")
     if omit_endlist {
-        mpd_hdr = mpd_hdr + "type=\"dynamic\" minimumUpdatePeriod=\"PT1.000S\" availabilityStartTime=\"" + xml_attr_escape(avail) + "\" minBufferTime=\"PT1.500S\">\n"
+        _ := buf.write_str("type=\"dynamic\" minimumUpdatePeriod=\"PT1.000S\" availabilityStartTime=\"")
+        _ := buf.write_str(xml_attr_escape(avail))
+        _ := buf.write_str("\" minBufferTime=\"PT1.500S\">\n")
     } else {
-        mpd_hdr = mpd_hdr + "type=\"static\" mediaPresentationDuration=\"PT" + fmt_f3(tot_sec) + "S\" minBufferTime=\"PT1.500S\">\n"
+        _ := buf.write_str("type=\"static\" mediaPresentationDuration=\"PT")
+        _ := buf.write_str(fmt_f3(tot_sec))
+        _ := buf.write_str("S\" minBufferTime=\"PT1.500S\">\n")
     }
-    $body := mpd_hdr +
-             "  <Period id=\"0\" start=\"PT0S\">\n" +
-             "    <AdaptationSet id=\"0\" mimeType=\"video/mp4\" codecs=\"" + xml_attr_escape(codecs) + "\" startWithSAP=\"1\">\n" +
-             "      <SegmentTemplate timescale=\"1000\" initialization=\"" + xml_attr_escape(init_uri) + "\" media=\"seg_\$Number\$.m4s\" startNumber=\"" + strconv.itoa(start_num) + "\">\n" +
-             "        <SegmentTimeline>" + timeline + "</SegmentTimeline>\n" +
-             "      </SegmentTemplate>\n" +
-             "      <Representation id=\"v0\" bandwidth=\"800000\" width=\"" + strconv.itoa(w) + "\" height=\"" + strconv.itoa(h) + "\"/>\n" +
-             "    </AdaptationSet>\n" +
-             "  </Period>\n" +
-             "</MPD>\n"
+    _ := buf.write_str("  <Period id=\"0\" start=\"PT0S\">\n    <AdaptationSet id=\"0\" mimeType=\"video/mp4\" codecs=\"")
+    _ := buf.write_str(xml_attr_escape(codecs))
+    _ := buf.write_str("\" startWithSAP=\"1\">\n      <SegmentTemplate timescale=\"1000\" initialization=\"")
+    _ := buf.write_str(xml_attr_escape(init_uri))
+    _ := buf.write_str("\" media=\"seg_\$Number\$.m4s\" startNumber=\"")
+    _ := buf.write_str(strconv.itoa(start_num))
+    _ := buf.write_str("\">\n        <SegmentTimeline>")
+    $t_cur := timeline_base_ms
+    if t_cur < 0 { t_cur = 0 }
+    for i in 0:seg_durs.len {
+        $d_ms := int(seg_durs[i] * 1000.0 + 0.5)
+        if d_ms <= 0 { d_ms = 1000 }
+        _ := buf.write_str("<S t=\"")
+        _ := buf.write_str(strconv.itoa(t_cur))
+        _ := buf.write_str("\" d=\"")
+        _ := buf.write_str(strconv.itoa(d_ms))
+        _ := buf.write_str("\"/>")
+        t_cur += d_ms
+    }
+    _ := buf.write_str("</SegmentTimeline>\n      </SegmentTemplate>\n      <Representation id=\"v0\" bandwidth=\"800000\" width=\"")
+    _ := buf.write_str(strconv.itoa(w))
+    _ := buf.write_str("\" height=\"")
+    _ := buf.write_str(strconv.itoa(h))
+    _ := buf.write_str("\"/>\n    </AdaptationSet>\n  </Period>\n</MPD>\n")
 
+    body := buf.bytes()
     tmp_path := path + ".tmp"
     os.write(tmp_path + "", body + "") >>>
     _ := os.rename(tmp_path + "", path + "") >>> (err) {
@@ -378,35 +434,47 @@ pub fn write_live_dash_mpd(path string, init_uri string, media_seq int,
     if seg_nums.len > 0 && seg_nums[0] > 0 { start_num = seg_nums[0] }
 
     $tot_ms := 0
-    $timeline := ""
-    $t_cur := 0
     for i in 0:seg_durs.len {
         $d_ms := int(seg_durs[i] * 1000.0 + 0.5)
         if d_ms <= 0 { d_ms = 1000 }
-        timeline = timeline + "<S t=\"" + strconv.itoa(t_cur) + "\" d=\"" + strconv.itoa(d_ms) + "\"/>"
-        t_cur += d_ms
         tot_ms += d_ms
     }
     tot_sec := f64(tot_ms) / 1000.0
 
-    $mpd_hdr := "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" +
-                "<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" profiles=\"urn:mpeg:dash:profile:isoff-live:2011\" "
+    $buf := io.buffer()
+    _ := buf.write_str("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" profiles=\"urn:mpeg:dash:profile:isoff-live:2011\" ")
     if omit_endlist {
-        mpd_hdr = mpd_hdr + "type=\"dynamic\" minimumUpdatePeriod=\"PT1.000S\" availabilityStartTime=\"1970-01-01T00:00:00Z\" minBufferTime=\"PT1.500S\">\n"
+        _ := buf.write_str("type=\"dynamic\" minimumUpdatePeriod=\"PT1.000S\" availabilityStartTime=\"1970-01-01T00:00:00Z\" minBufferTime=\"PT1.500S\">\n")
     } else {
-        mpd_hdr = mpd_hdr + "type=\"static\" mediaPresentationDuration=\"PT" + fmt_f3(tot_sec) + "S\" minBufferTime=\"PT1.500S\">\n"
+        _ := buf.write_str("type=\"static\" mediaPresentationDuration=\"PT")
+        _ := buf.write_str(fmt_f3(tot_sec))
+        _ := buf.write_str("S\" minBufferTime=\"PT1.500S\">\n")
     }
-    $body := mpd_hdr +
-             "  <Period id=\"0\" start=\"PT0S\">\n" +
-             "    <AdaptationSet id=\"0\" mimeType=\"video/mp4\" codecs=\"" + codecs + "\" startWithSAP=\"1\">\n" +
-             "      <SegmentTemplate timescale=\"1000\" initialization=\"" + init_uri + "\" media=\"seg_\$Number\$.m4s\" startNumber=\"" + strconv.itoa(start_num) + "\">\n" +
-             "        <SegmentTimeline>" + timeline + "</SegmentTimeline>\n" +
-             "      </SegmentTemplate>\n" +
-             "      <Representation id=\"v0\" bandwidth=\"800000\" width=\"" + strconv.itoa(w) + "\" height=\"" + strconv.itoa(h) + "\"/>\n" +
-             "    </AdaptationSet>\n" +
-             "  </Period>\n" +
-             "</MPD>\n"
+    _ := buf.write_str("  <Period id=\"0\" start=\"PT0S\">\n    <AdaptationSet id=\"0\" mimeType=\"video/mp4\" codecs=\"")
+    _ := buf.write_str(codecs + "")
+    _ := buf.write_str("\" startWithSAP=\"1\">\n      <SegmentTemplate timescale=\"1000\" initialization=\"")
+    _ := buf.write_str(init_uri + "")
+    _ := buf.write_str("\" media=\"seg_\$Number\$.m4s\" startNumber=\"")
+    _ := buf.write_str(strconv.itoa(start_num))
+    _ := buf.write_str("\">\n        <SegmentTimeline>")
+    $t_cur := 0
+    for i in 0:seg_durs.len {
+        $d_ms := int(seg_durs[i] * 1000.0 + 0.5)
+        if d_ms <= 0 { d_ms = 1000 }
+        _ := buf.write_str("<S t=\"")
+        _ := buf.write_str(strconv.itoa(t_cur))
+        _ := buf.write_str("\" d=\"")
+        _ := buf.write_str(strconv.itoa(d_ms))
+        _ := buf.write_str("\"/>")
+        t_cur += d_ms
+    }
+    _ := buf.write_str("</SegmentTimeline>\n      </SegmentTemplate>\n      <Representation id=\"v0\" bandwidth=\"800000\" width=\"")
+    _ := buf.write_str(strconv.itoa(w))
+    _ := buf.write_str("\" height=\"")
+    _ := buf.write_str(strconv.itoa(h))
+    _ := buf.write_str("\"/>\n    </AdaptationSet>\n  </Period>\n</MPD>\n")
 
+    body := buf.bytes()
     tmp_path := path + ".tmp"
     os.write(tmp_path + "", body + "") >>>
     _ := os.rename(tmp_path + "", path + "") >>> (err) {
@@ -422,26 +490,40 @@ pub fn write_media_playlist(path string, init_uri string, seg_uris &[]string, se
 }
 
 pub fn write_master_playlist(path string, variants &[]HlsVariant, audio_uri string, audio_codec string) int {
-    $m3u := "#EXTM3U\n"
-    m3u = m3u + "#EXT-X-VERSION:7\n"
-    m3u = m3u + "#EXT-X-INDEPENDENT-SEGMENTS\n"
+    $m3u := io.buffer()
+    _ := m3u.write_str("#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n")
     has_audio := audio_uri.len > 0
     if has_audio {
-        m3u = m3u + "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"Default\",DEFAULT=YES,AUTOSELECT=YES,URI=\"" + audio_uri + "\"\n"
+        _ := m3u.write_str("#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"Default\",DEFAULT=YES,AUTOSELECT=YES,URI=\"")
+        _ := m3u.write_str(audio_uri + "")
+        _ := m3u.write_str("\"\n")
     }
     for i in 0:variants.len {
         v := &variants[i]
-        $codecs := v.codecs + ""
-        if has_audio && audio_codec.len > 0 { codecs = codecs + "," + audio_codec }
-        $line := "#EXT-X-STREAM-INF:BANDWIDTH=" + strconv.itoa(v.bandwidth) +
-            ",AVERAGE-BANDWIDTH=" + strconv.itoa(v.avg_bandwidth) +
-            ",RESOLUTION=" + strconv.itoa(v.width) + "x" + strconv.itoa(v.height) +
-            ",FRAME-RATE=" + fmt_f3(v.fps) +
-            ",CODECS=\"" + codecs + "\"" +
-            ",VIDEO-RANGE=" + v.video_range
-        if has_audio { line = line + ",AUDIO=\"audio\"" }
-        m3u = m3u + line + "\n" + v.uri + "\n"
+        _ := m3u.write_str("#EXT-X-STREAM-INF:BANDWIDTH=")
+        _ := m3u.write_str(strconv.itoa(v.bandwidth))
+        _ := m3u.write_str(",AVERAGE-BANDWIDTH=")
+        _ := m3u.write_str(strconv.itoa(v.avg_bandwidth))
+        _ := m3u.write_str(",RESOLUTION=")
+        _ := m3u.write_str(strconv.itoa(v.width))
+        _ := m3u.write_str("x")
+        _ := m3u.write_str(strconv.itoa(v.height))
+        _ := m3u.write_str(",FRAME-RATE=")
+        _ := m3u.write_str(fmt_f3(v.fps))
+        _ := m3u.write_str(",CODECS=\"")
+        _ := m3u.write_str(v.codecs + "")
+        if has_audio && audio_codec.len > 0 {
+            _ := m3u.write_str(",")
+            _ := m3u.write_str(audio_codec + "")
+        }
+        _ := m3u.write_str("\",VIDEO-RANGE=")
+        _ := m3u.write_str(v.video_range + "")
+        if has_audio { _ := m3u.write_str(",AUDIO=\"audio\"") }
+        _ := m3u.write_str("\n")
+        _ := m3u.write_str(v.uri + "")
+        _ := m3u.write_str("\n")
     }
-    os.write(path + "", m3u + "") >>>
-    << m3u.len
+    payload := m3u.bytes()
+    os.write(path + "", payload + "") >>>
+    << payload.len
 }

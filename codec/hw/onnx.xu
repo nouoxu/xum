@@ -76,28 +76,32 @@ fn onnx_ensure_loaded() bool {
     unsafe {
         p := onnx_state_blob()
         if ffi.is_null(p) { << false }
-        cur := ffi.read_i64(p, ONNX_OFF_LOADED)
-        if cur == 1 { << true }
-        if cur == -1 { << false }
+        lp := ffi.offset(p, ONNX_OFF_LOADED)
+        while true {
+            cur := atomic_load(lp)
+            if cur == 1 { << true }
+            if cur == -1 { << false }
+            if atomic_cas(lp, 0, 2) { <- }
+        }
 
         cands := platform.native_lib_candidates("XUM_ONNX_BRIDGE_LIB", "xum_onnx_bridge")
         $lib := dl.open_any(&cands, true)
         if !lib.is_valid() {
-            ffi.write_i64(p, ONNX_OFF_LOADED, -1)
+            atomic_store(lp, -1)
             << false
         }
         names := onnx_sym_names()
         syms := lib.resolve_all(&names) >>> (err) {
             _ := err
             lib.close()
-            ffi.write_i64(p, ONNX_OFF_LOADED, -1)
+            atomic_store(lp, -1)
             << false
         }
         for k in 0:syms.len {
             ffi.write_ptr(p, ONNX_OFF_SYMS + k * 8, syms[k])
         }
         ffi.write_ptr(p, ONNX_OFF_LIB, lib.raw())
-        ffi.write_i64(p, ONNX_OFF_LOADED, 1)
+        atomic_store(lp, 1)
         << true
     }
 }
@@ -237,8 +241,7 @@ pub fn (s &OnnxSession) run_rgb24(in_rgb &[]u8, w int, h int, out_rgb $&[]u8, bl
     need := w * h * 3
     if in_rgb.len < need { >> errors.new("hw/onnx: input RGB24 buffer too small") }
     if out_rgb.len < need {
-        out_rgb.reserve(need)
-        while out_rgb.len < need { out_rgb.push(u8(0)) }
+        out_rgb.resize_zero(need)
     }
     $rc := -1
     $err_text := ""

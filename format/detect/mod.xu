@@ -305,14 +305,14 @@ pub fn prepare_muxable_source(m &mmap.Mapping, src_path string, tmp_prefix strin
     $info := media.empty_container(src_path + "", "", 0)
     if kind == FMT_MPEGTS || kind == FMT_M2TS {
         remux_advise_seq_quiet(m)
-        tmp_es_path = tmp_prefix + ".xum_tses_" + strconv.itoa(os.getpid()) + ".tmp"
+        tmp_es_path = platform.unique_temp_path("", "xum_tses", ".tmp")
         info = mpegts.extract_to_elementary(m, src_path + "", tmp_es_path + "") >>> (err) {
             remove_file_quiet(tmp_es_path + "")
             >> errors.new(err.msg())
         }
     } else if kind == FMT_OGG && ogg.has_continued_packets(m) {
         remux_advise_seq_quiet(m)
-        tmp_es_path = tmp_prefix + ".xum_ogges_" + strconv.itoa(os.getpid()) + ".tmp"
+        tmp_es_path = platform.unique_temp_path("", "xum_ogges", ".tmp")
         info = ogg.extract_to_elementary(m, src_path + "", tmp_es_path + "") >>> (err) {
             remove_file_quiet(tmp_es_path + "")
             >> errors.new(err.msg())
@@ -321,7 +321,7 @@ pub fn prepare_muxable_source(m &mmap.Mapping, src_path string, tmp_prefix strin
         info = probe_mapping(m, src_path + "") >>>
         remux_advise_seq_quiet(m)
         if kind == FMT_AVI && avi.has_annexb_video(m, &info) {
-            tmp_es_path = tmp_prefix + ".xum_avies_" + strconv.itoa(os.getpid()) + ".tmp"
+            tmp_es_path = platform.unique_temp_path("", "xum_avies", ".tmp")
             _ := avi.extract_to_avcc_es(m, $&info, tmp_es_path + "") >>> (err) {
                 remove_file_quiet(tmp_es_path + "")
                 >> errors.new(err.msg())
@@ -739,11 +739,11 @@ fn remux_file_body_detailed(m &mmap.Mapping, opts &RemuxOptions, primaries int, 
     $info := media.empty_container(opts.input_path + "", "", 0)
     if kind == FMT_MPEGTS || kind == FMT_M2TS {
         remux_advise_seq_quiet(m)
-        tmp_es_path = opts.output_path + ".xum_tses_" + strconv.itoa(os.getpid()) + ".tmp"
+        tmp_es_path = platform.unique_temp_path("", "xum_tses", ".tmp")
         info = mpegts.extract_to_elementary(m, opts.input_path + "", tmp_es_path + "") >>>
     } else if kind == FMT_OGG && ogg.has_continued_packets(m) {
         remux_advise_seq_quiet(m)
-        tmp_es_path = opts.output_path + ".xum_ogges_" + strconv.itoa(os.getpid()) + ".tmp"
+        tmp_es_path = platform.unique_temp_path("", "xum_ogges", ".tmp")
         info = ogg.extract_to_elementary(m, opts.input_path + "", tmp_es_path + "") >>>
     } else {
         info = probe_mapping(m, opts.input_path + "") >>>
@@ -1069,7 +1069,7 @@ pub fn remux_selected_streams_detailed(m &mmap.Mapping, selected $&[]media.Strea
                           (meta_ops.bsf_v == "h264_mp4toannexb" || meta_ops.bsf_v == "hevc_mp4toannexb") &&
                           meta_ops.bsf_a.len == 0
     if !skip_ts_annexb_bsf && (meta_ops.bsf_v.len > 0 || meta_ops.bsf_a.len > 0) {
-        tmp_bsf_path := out_path + ".xum_bsf_" + strconv.itoa(os.getpid()) + ".tmp"
+        tmp_bsf_path := platform.unique_temp_path("", "xum_bsf", ".tmp")
         $did_bsf := false
         if tmp_es_path.len > 0 {
             $old_es_map := mmap.open(tmp_es_path + "") >>> (err) {

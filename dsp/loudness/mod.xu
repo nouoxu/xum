@@ -64,6 +64,7 @@ struct BiquadState {
 pub struct R128Meter {
     pub sample_rate int
     pub channels int
+    src_channels int
     s1_b0 f64
     s1_b1 f64
     s1_b2 f64
@@ -90,8 +91,9 @@ pub struct R128Meter {
 pub fn new_r128_meter(sr int, channels int) R128Meter {
     $eff_sr := sr
     if eff_sr <= 0 { eff_sr = 48000 }
-    $ch := channels
-    if ch <= 0 { ch = 2 }
+    $src_ch := channels
+    if src_ch <= 0 { src_ch = 2 }
+    $ch := src_ch
     if ch > 8 { ch = 8 }
     $s1 := []BiquadState{}
     $s2 := []BiquadState{}
@@ -119,7 +121,8 @@ pub fn new_r128_meter(sr int, channels int) R128Meter {
     $s2_a1 := -1.99004745483398
     $s2_a2 := 0.99007225036621
     if eff_sr != 48000 {
-        fs := f64(eff_sr)
+        $fs := f64(eff_sr)
+        if fs < 8000.0 { fs = 8000.0 }
         db := 3.999843853973347
         f0_1 := 1681.974450955533
         q1 := 0.7071752369554196
@@ -147,6 +150,7 @@ pub fn new_r128_meter(sr int, channels int) R128Meter {
     << R128Meter{
         sample_rate: eff_sr,
         channels: ch,
+        src_channels: src_ch,
         s1_b0: s1_b0,
         s1_b1: s1_b1,
         s1_b2: s1_b2,
@@ -169,6 +173,64 @@ pub fn new_r128_meter(sr int, channels int) R128Meter {
     }
 }
 
+pub fn downmix_frame_mono_f64(pcm &[]f32, base int, ch int) f64 {
+    if ch <= 1 { << f64(pcm[base]) }
+    if ch == 2 { << (f64(pcm[base]) + f64(pcm[base + 1])) * 0.5 }
+    inv_s := 0.7071067811865475
+    $l := f64(pcm[base])
+    $r := f64(pcm[base + 1])
+    if ch >= 3 {
+        fc := f64(pcm[base + 2]) * inv_s
+        l = l + fc
+        r = r + fc
+    }
+    if ch >= 6 {
+        l = l + f64(pcm[base + 4]) * inv_s
+        r = r + f64(pcm[base + 5]) * inv_s
+    }
+    if ch >= 8 {
+        l = l + f64(pcm[base + 6]) * inv_s
+        r = r + f64(pcm[base + 7]) * inv_s
+    }
+    << (l + r) * 0.5
+}
+
+pub fn downmix_frame_mono_f32(pcm &[]f32, base int, ch int) f32 {
+    << f32(downmix_frame_mono_f64(pcm, base, ch))
+}
+
+pub fn downmix_frame_lr_f32(pcm &[]f32, base int, ch int, out_l $&f32, out_r $&f32) {
+    if ch <= 1 {
+        v := pcm[base]
+        *out_l = v
+        *out_r = v
+        <<
+    }
+    if ch == 2 {
+        *out_l = pcm[base]
+        *out_r = pcm[base + 1]
+        <<
+    }
+    inv_s := 0.7071067811865475
+    $l := f64(pcm[base])
+    $r := f64(pcm[base + 1])
+    if ch >= 3 {
+        fc := f64(pcm[base + 2]) * inv_s
+        l = l + fc
+        r = r + fc
+    }
+    if ch >= 6 {
+        l = l + f64(pcm[base + 4]) * inv_s
+        r = r + f64(pcm[base + 5]) * inv_s
+    }
+    if ch >= 8 {
+        l = l + f64(pcm[base + 6]) * inv_s
+        r = r + f64(pcm[base + 7]) * inv_s
+    }
+    *out_l = f32(l)
+    *out_r = f32(r)
+}
+
 fn chan_weight(ch_idx int, total_ch int) f64 {
     if total_ch >= 4 && (ch_idx == 3 && total_ch == 6) { << 0.0 } // LFE excluded by BS.1770-4
     if total_ch >= 5 && ch_idx >= 4 { << 1.4125375446227544 }      // +1.5 dB surround weight
@@ -183,7 +245,8 @@ fn abs_f(x f64) f64 {
 // Feed interleaved float32 PCM frames (n_frames * channels floats) into BS.1770-4 K-weighting meter.
 pub fn (m $&R128Meter) feed_f32_slice(pcm &[]f32, n_frames int) {
     ch := m.channels
-    if n_frames <= 0 || ch <= 0 || pcm.len < n_frames * ch { << }
+    stride := m.src_channels
+    if n_frames <= 0 || ch <= 0 || stride <= 0 || pcm.len < n_frames * stride { << }
 
     s1_b0 := m.s1_b0
     s1_b1 := m.s1_b1
@@ -637,7 +700,7 @@ pub unsafe fn (m $&R128Meter) feed_f32_ptr(pcm c_ptr, n_frames int) {
         m.true_peak = tp
         m.hop_count = hc
         for fi in 0:n_frames {
-            base := fi * ch
+            base := fi * m.src_channels
             for c in 0:ch {
                 x := f64(ffi.read_f32(pcm, (base + c) * 4))
                 ax := abs_f(x)
@@ -1331,36 +1394,60 @@ pub fn decode_file_audio_range_f32(path string, start_sec f64, dur_sec f64) Deco
 
     low := strings.to_lower(&path)
     if strings.has_suffix(&low, ".wav") {
-        w := wav.read_wav_file(path + "") >>>
-        if w.channels <= 0 || w.sample_rate <= 0 { >> errors.new("dsp/loudness: invalid WAV metadata") }
-        in_frames := w.samples_f32.len / w.channels
+        $m := mmap.open(path + "") >>>
+        hdr := wav.parse_wav_header(&m) >>> (err) {
+            close_m_lq($&m)
+            >> errors.new(err.msg())
+        }
+        if hdr.sample_rate <= 0 || hdr.channels <= 0 {
+            close_m_lq($&m)
+            >> errors.new("dsp/loudness: invalid WAV metadata")
+        }
+        in_frames := hdr.total_frames
         $want_dur := dur_sec
         if want_dur <= 0.0 {
-            want_dur = f64(in_frames) / f64(w.sample_rate) - st_sec
+            want_dur = f64(in_frames) / f64(hdr.sample_rate) - st_sec
             if want_dur < 0.0 { want_dur = 0.0 }
         }
         out_frames := int(want_dur * 48000.0 + 0.5)
+        $sf := int(st_sec * f64(hdr.sample_rate))
+        if sf < 0 { sf = 0 }
+        ratio := f64(hdr.sample_rate) / 48000.0
+        $need_in := int(f64(out_frames) * ratio) + 4
+        if need_in < 1 { need_in = 1 }
+        $raw_win := []f32{}
+        got := wav.decode_wav_frames_into(&m, &hdr, sf, need_in, $&raw_win)
+        close_m_lq($&m)
         $out := []f32{}
-        out.reserve(out_frames * w.channels)
-        ratio := f64(w.sample_rate) / 48000.0
-        start_f := st_sec * f64(w.sample_rate)
+        if hdr.sample_rate == 48000 && got > 0 {
+            $take := got
+            if out_frames < take { take = out_frames }
+            cnt := take * hdr.channels
+            out.resize_zero(cnt)
+            unsafe {
+                ffi.memcpy(ffi.f32_mut_ptr($&out), ffi.f32_ptr(&raw_win), cnt * 4)
+            }
+            << DecodedAudio{sample_rate: 48000, channels: hdr.channels, pcm: out}
+        }
+        out.reserve(out_frames * hdr.channels)
+        start_frac := st_sec * f64(hdr.sample_rate) - f64(sf)
         for fi in 0:out_frames {
-            src_pos := start_f + f64(fi) * ratio
+            src_pos := start_frac + f64(fi) * ratio
             i0 := int(src_pos)
-            if i0 < 0 || i0 >= in_frames {
-                for c in 0:w.channels { out.push(f32(0.0)) }
+            if i0 < 0 || i0 >= got {
+                for c in 0:hdr.channels { out.push(f32(0.0)) }
             } else {
                 $i1 := i0 + 1
-                if i1 >= in_frames { i1 = in_frames - 1 }
+                if i1 >= got { i1 = got - 1 }
                 frac := src_pos - f64(i0)
-                for c in 0:w.channels {
-                    v0 := f64(w.samples_f32[i0 * w.channels + c])
-                    v1 := f64(w.samples_f32[i1 * w.channels + c])
+                for c in 0:hdr.channels {
+                    v0 := f64(raw_win[i0 * hdr.channels + c])
+                    v1 := f64(raw_win[i1 * hdr.channels + c])
                     out.push(f32(v0 + (v1 - v0) * frac))
                 }
             }
         }
-        << DecodedAudio{sample_rate: 48000, channels: w.channels, pcm: out}
+        << DecodedAudio{sample_rate: 48000, channels: hdr.channels, pcm: out}
     }
 
     $m := mmap.open(path + "") >>>
@@ -1464,6 +1551,53 @@ pub fn decode_file_audio_range_f32(path string, start_sec f64, dur_sec f64) Deco
 
 pub fn analyze_file_loudness(path string) LoudnessReport {
     t0 := now_ns()
+    low := strings.to_lower(&path)
+    if strings.has_suffix(&low, ".wav") {
+        $m := mmap.open(path + "") >>>
+        hdr := wav.parse_wav_header(&m) >>> (err) {
+            close_m_lq($&m)
+            >> errors.new(err.msg())
+        }
+        if hdr.sample_rate <= 0 || hdr.channels <= 0 {
+            close_m_lq($&m)
+            >> errors.new("dsp/loudness: invalid WAV metadata")
+        }
+        $meter := new_r128_meter(48000, hdr.channels)
+        chunk_frames := 16384
+        $raw := []f32{}
+        $rs := []f32{}
+        ratio := f64(hdr.sample_rate) / 48000.0
+        $pos := 0
+        while pos < hdr.total_frames {
+            got := wav.decode_wav_frames_into(&m, &hdr, pos, chunk_frames, $&raw)
+            if got <= 0 { <- }
+            if hdr.sample_rate == 48000 {
+                meter.feed_f32_slice(&raw, got)
+            } else {
+                out_n := (got * 48000) / hdr.sample_rate
+                if out_n > 0 {
+                    rs.resize_zero(out_n * hdr.channels)
+                    for fi in 0:out_n {
+                        sp := f64(fi) * ratio
+                        i0 := int(sp)
+                        $i1 := i0 + 1
+                        if i1 >= got { i1 = got - 1 }
+                        fr := sp - f64(i0)
+                        for c in 0:hdr.channels {
+                            v0 := f64(raw[i0 * hdr.channels + c])
+                            v1 := f64(raw[i1 * hdr.channels + c])
+                            rs[fi * hdr.channels + c] = f32(v0 + (v1 - v0) * fr)
+                        }
+                    }
+                    meter.feed_f32_slice(&rs, out_n)
+                }
+            }
+            pos += got
+        }
+        close_m_lq($&m)
+        elapsed_ms := f64(now_ns() - t0) / 1000000.0
+        << meter.finalize(path + "", elapsed_ms)
+    }
     da := decode_file_audio_f32(path + "") >>>
     if da.channels <= 0 { >> errors.new("dsp/loudness: invalid channel count") }
     $meter := new_r128_meter(da.sample_rate, da.channels)
@@ -1579,6 +1713,80 @@ pub fn detect_silence_pcm(pcm &[]f32, sr int, ch int, threshold_db f64, min_sec 
 // Pure-Xu RMS Silence Detector (`xum silence <input> --threshold -35 --min-sec 0.5`).
 pub fn detect_silence_file(path string, threshold_db f64, min_sec f64) SilenceReport {
     t0 := now_ns()
+    low := strings.to_lower(&path)
+    if strings.has_suffix(&low, ".wav") {
+        $m := mmap.open(path + "") >>>
+        hdr := wav.parse_wav_header(&m) >>> (err) {
+            close_m_lq($&m)
+            >> errors.new(err.msg())
+        }
+        if hdr.sample_rate <= 0 || hdr.channels <= 0 {
+            close_m_lq($&m)
+            >> errors.new("dsp/loudness: invalid WAV metadata")
+        }
+        ch := hdr.channels
+        sr := hdr.sample_rate
+        n_frames := hdr.total_frames
+        dur_sec := f64(n_frames) / f64(sr)
+        $win := sr / 50
+        if win < 1 { win = 1 }
+        thresh_lin := math.pow_f64(10.0, threshold_db / 20.0)
+        thresh_sq := thresh_lin * thresh_lin
+        chunk_frames := 16384
+        $raw := []f32{}
+        $spans := []SilenceSpan{}
+        $in_sil := false
+        $sil_start := 0.0
+        $pos := 0
+        while pos < n_frames {
+            got := wav.decode_wav_frames_into(&m, &hdr, pos, chunk_frames, $&raw)
+            if got <= 0 { <- }
+            pcm_span := span.from_f32(&raw)
+            $sub_pos := 0
+            while sub_pos < got {
+                $sub_end := sub_pos + win
+                if sub_end > got { sub_end = got }
+                cnt := (sub_end - sub_pos) * ch
+                sub := pcm_span.sub(sub_pos * ch, sub_end * ch) >>>
+                $sq := 0.0
+                unsafe {
+                    sq = f64(simd.sum_sq_f32_ptr(sub.raw_ptr(), cnt))
+                }
+                mean_sq := sq / f64(cnt)
+                t_cur := f64(pos + sub_pos) / f64(sr)
+                if mean_sq < thresh_sq {
+                    if !in_sil {
+                        in_sil = true
+                        sil_start = t_cur
+                    }
+                } else if in_sil {
+                    d := t_cur - sil_start
+                    if d >= min_sec {
+                        spans.push(SilenceSpan{start_sec: sil_start, end_sec: t_cur, duration_sec: d})
+                    }
+                    in_sil = false
+                }
+                sub_pos = sub_end
+            }
+            pos += got
+        }
+        if in_sil {
+            d := dur_sec - sil_start
+            if d >= min_sec {
+                spans.push(SilenceSpan{start_sec: sil_start, end_sec: dur_sec, duration_sec: d})
+            }
+        }
+        close_m_lq($&m)
+        elapsed_ms := f64(now_ns() - t0) / 1000000.0
+        << SilenceReport{
+            path: path + "",
+            duration_sec: dur_sec,
+            threshold_db: threshold_db,
+            min_sec: min_sec,
+            spans: spans,
+            elapsed_ms: elapsed_ms
+        }
+    }
     da := decode_file_audio_f32(path + "") >>>
     ch := da.channels
     sr := da.sample_rate

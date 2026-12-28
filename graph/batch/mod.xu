@@ -499,7 +499,7 @@ pub fn run_batch(opts &BatchOptions) BatchReport {
             }
             items.push(res)
         }
-        if actual > 1 {
+        if actual > 1 && platform.should_manage_cli_scheduler() {
             pool.stop_scheduler()
         }
     }

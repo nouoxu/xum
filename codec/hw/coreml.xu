@@ -103,11 +103,16 @@ fn cml_ensure_loaded() bool {
     unsafe {
         p := cml_state_blob()
         if ffi.is_null(p) { << false }
-        if ffi.read_i64(p, CML_OFF_LOADED) == 1 { << true }
-        if ffi.read_i64(p, CML_OFF_LOADED) == -1 { << false }
+        lp := ffi.offset(p, CML_OFF_LOADED)
+        while true {
+            cur := atomic_load(lp)
+            if cur == 1 { << true }
+            if cur == -1 { << false }
+            if atomic_cas(lp, 0, 2) { <- }
+        }
         lib := cml_open_bridge_lib()
         if ffi.is_null(lib) {
-            ffi.write_i64(p, CML_OFF_LOADED, -1)
+            atomic_store(lp, -1)
             << false
         }
         for i in 0:CSYM_LAST + 1 {
@@ -115,13 +120,13 @@ fn cml_ensure_loaded() bool {
             f := ffi.dlsym(lib, &nm)
             if ffi.is_null(f) {
                 ffi.dlclose(lib)
-                ffi.write_i64(p, CML_OFF_LOADED, -1)
+                atomic_store(lp, -1)
                 << false
             }
             ffi.write_ptr(p, CML_OFF_SYMS + i * 8, f)
         }
         ffi.write_ptr(p, CML_OFF_LIB, lib)
-        ffi.write_i64(p, CML_OFF_LOADED, 1)
+        atomic_store(lp, 1)
         << true
     }
 }

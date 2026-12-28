@@ -9,6 +9,7 @@
 #strconv
 #strings
 media #"github.com/xulang-org/xum/core/media"
+platform #"github.com/xulang-org/xum/core/platform"
 detect #"github.com/xulang-org/xum/format/detect"
 mp4 #"github.com/xulang-org/xum/format/mp4"
 wav #"github.com/xulang-org/xum/format/wav"
@@ -1064,7 +1065,7 @@ pub fn run_enhance(opts_in &EnhanceOptions) EnhanceReport {
         }
     }
 
-    adat_path := opts.output_path + ".xum_enha_" + strconv.itoa(os.getpid()) + ".tmp"
+    adat_path := platform.unique_temp_path(platform.dir_of(&opts.output_path), ".xum_enha", ".tmp")
     if ac.len == 0 || ac == "wav" { ac = "aac" }
 
     // Raw audio inputs (.wav/.mp3/.flac) -> direct audio-only MP4/M4A without container video probing

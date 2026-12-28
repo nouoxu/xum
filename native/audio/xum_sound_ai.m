@@ -220,31 +220,33 @@ int64_t xum_sound_ai_classify_f32(const float *pcm, int64_t num_frames,
             const float invCh = 1.0f / (float)channels;
 
             while (pos < num_frames) {
-                int64_t rem = num_frames - pos;
-                int64_t n = (rem > (int64_t)chunkCap) ? (int64_t)chunkCap : rem;
+                @autoreleasepool {
+                    int64_t rem = num_frames - pos;
+                    int64_t n = (rem > (int64_t)chunkCap) ? (int64_t)chunkCap : rem;
 
-                if (channels == 1) {
-                    memcpy(dst, pcm + pos, (size_t)n * sizeof(float));
-                } else if (channels == 2) {
-                    const float *src = pcm + pos * 2;
-                    for (int64_t i = 0; i < n; i++) {
-                        dst[i] = 0.5f * (src[i * 2] + src[i * 2 + 1]);
-                    }
-                } else {
-                    const float *src = pcm + pos * channels;
-                    for (int64_t i = 0; i < n; i++) {
-                        const float *frame = src + i * channels;
-                        float sum = 0.0f;
-                        for (int64_t c = 0; c < channels; c++) {
-                            sum += frame[c];
+                    if (channels == 1) {
+                        memcpy(dst, pcm + pos, (size_t)n * sizeof(float));
+                    } else if (channels == 2) {
+                        const float *src = pcm + pos * 2;
+                        for (int64_t i = 0; i < n; i++) {
+                            dst[i] = 0.5f * (src[i * 2] + src[i * 2 + 1]);
                         }
-                        dst[i] = sum * invCh;
+                    } else {
+                        const float *src = pcm + pos * channels;
+                        for (int64_t i = 0; i < n; i++) {
+                            const float *frame = src + i * channels;
+                            float sum = 0.0f;
+                            for (int64_t c = 0; c < channels; c++) {
+                                sum += frame[c];
+                            }
+                            dst[i] = sum * invCh;
+                        }
                     }
-                }
 
-                buf.frameLength = (AVAudioFrameCount)n;
-                [analyzer analyzeAudioBuffer:buf atAudioFramePosition:(AVAudioFramePosition)pos];
-                pos += n;
+                    buf.frameLength = (AVAudioFrameCount)n;
+                    [analyzer analyzeAudioBuffer:buf atAudioFramePosition:(AVAudioFramePosition)pos];
+                    pos += n;
+                }
             }
 
             [analyzer completeAnalysis];

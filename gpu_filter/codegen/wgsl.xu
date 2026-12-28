@@ -1,5 +1,7 @@
 @"github.com/xulang-org/xum/gpu_filter/codegen"
 
+#io
+
 color #"github.com/xulang-org/xum/core/color"
 ir #"github.com/xulang-org/xum/graph/ir"
 
@@ -7,162 +9,115 @@ ir #"github.com/xulang-org/xum/graph/ir"
 // Compiles the exact same xum `FusionConfig` MediaGraph IR into a single-pass
 // WGSL compute shader targeting browser WebGPU + WebCodecs or Dawn/wgpu native backends.
 
-pub fn emit_webgpu_wgsl(cfg &FusionConfig) string {
-    $s := "struct XumUniforms {\n"
-    s = s + "    dims: vec4<u32>,\n"
-    s = s + "    crop: vec4<f32>,\n"
-    s = s + "    grade: vec4<f32>,\n"
-    s = s + "    fx: vec4<f32>,\n"
-    s = s + "    ov_rect: vec4<f32>,\n"
-    s = s + "    flags: vec4<u32>,\n"
-    s = s + "    sub_rect: vec4<f32>,\n"
-    s = s + "    tc_info: vec4<u32>,\n"
-    s = s + "};\n\n"
-    s = s + "@group(0) @binding(0) var samp: sampler;\n"
-    s = s + "@group(0) @binding(1) var srcY: texture_2d<f32>;\n"
-    s = s + "@group(0) @binding(2) var srcUV: texture_2d<f32>;\n"
-    s = s + "@group(0) @binding(3) var dstY: texture_storage_2d<rgba8unorm, write>;\n"
-    s = s + "@group(0) @binding(4) var dstUV: texture_storage_2d<rgba8unorm, write>;\n"
-    s = s + "@group(0) @binding(5) var<uniform> u: XumUniforms;\n"
-    if cfg.do_overlay { s = s + "@group(0) @binding(6) var ovTex: texture_2d<f32>;\n" }
-    if cfg.do_lut3d { s = s + "@group(0) @binding(7) var lutTex: texture_3d<f32>;\n" }
-    if cfg.do_sub { s = s + "@group(0) @binding(8) var subTex: texture_2d<f32>;\n" }
-    s = s + "\n"
+pub 
+fn emit_webgpu_wgsl(cfg &FusionConfig) string {
+    $s := io.buffer()
+    _ := s.write_str("struct XumUniforms {\n    dims: vec4<u32>,\n    crop: vec4<f32>,\n    grade: vec4<f32>,\n    fx: vec4<f32>,\n    ov_rect: vec4<f32>,\n    flags: vec4<u32>,\n    sub_rect: vec4<f32>,\n    tc_info: vec4<u32>,\n};\n\n@group(0) @binding(0) var samp: sampler;\n@group(0) @binding(1) var srcY: texture_2d<f32>;\n@group(0) @binding(2) var srcUV: texture_2d<f32>;\n@group(0) @binding(3) var dstY: texture_storage_2d<rgba8unorm, write>;\n@group(0) @binding(4) var dstUV: texture_storage_2d<rgba8unorm, write>;\n@group(0) @binding(5) var<uniform> u: XumUniforms;\n")
+    if cfg.do_overlay  { _ := s.write_str("@group(0) @binding(6) var ovTex: texture_2d<f32>;\n") }
+    if cfg.do_lut3d  { _ := s.write_str("@group(0) @binding(7) var lutTex: texture_3d<f32>;\n") }
+    if cfg.do_sub  { _ := s.write_str("@group(0) @binding(8) var subTex: texture_2d<f32>;\n") }
 
-    s = s + "fn ycbcr_to_rgb(y: f32, uv: vec2<f32>, full_range: u32) -> vec3<f32> {\n"
-    s = s + "    let fy = select((y - (16.0 / 255.0)) * (255.0 / 219.0), y, full_range != 0u);\n"
-    s = s + "    let cb = select((uv.x - (128.0 / 255.0)) * (255.0 / 224.0), uv.x - 0.5, full_range != 0u);\n"
-    s = s + "    let cr = select((uv.y - (128.0 / 255.0)) * (255.0 / 224.0), uv.y - 0.5, full_range != 0u);\n"
+    _ := s.write_str("\nfn ycbcr_to_rgb(y: f32, uv: vec2<f32>, full_range: u32) -> vec3<f32> {\n    let fy = select((y - (16.0 / 255.0)) * (255.0 / 219.0), y, full_range != 0u);\n    let cb = select((uv.x - (128.0 / 255.0)) * (255.0 / 224.0), uv.x - 0.5, full_range != 0u);\n    let cr = select((uv.y - (128.0 / 255.0)) * (255.0 / 224.0), uv.y - 0.5, full_range != 0u);\n")
     if cfg.src_matrix == color.MAT_BT2020_NCL || cfg.src_matrix == color.MAT_BT2020_CL {
-        s = s + "    return clamp(vec3<f32>(fy + 1.4746 * cr, fy - 0.164553 * cb - 0.571353 * cr, fy + 1.8814 * cb), vec3<f32>(0.0), vec3<f32>(1.0));\n"
+        _ := s.write_str("    return clamp(vec3<f32>(fy + 1.4746 * cr, fy - 0.164553 * cb - 0.571353 * cr, fy + 1.8814 * cb), vec3<f32>(0.0), vec3<f32>(1.0));\n")
     } else {
-        s = s + "    return clamp(vec3<f32>(fy + 1.5748 * cr, fy - 0.187324 * cb - 0.468124 * cr, fy + 1.8556 * cb), vec3<f32>(0.0), vec3<f32>(1.0));\n"
+        _ := s.write_str("    return clamp(vec3<f32>(fy + 1.5748 * cr, fy - 0.187324 * cb - 0.468124 * cr, fy + 1.8556 * cb), vec3<f32>(0.0), vec3<f32>(1.0));\n")
     }
-    s = s + "}\n\n"
 
-    s = s + "fn rgb_to_ycbcr(rgb_in: vec3<f32>, full_range: u32) -> vec3<f32> {\n"
-    s = s + "    let rgb = clamp(rgb_in, vec3<f32>(0.0), vec3<f32>(1.0));\n"
-    s = s + "    let y  =  0.2126 * rgb.r + 0.7152 * rgb.g + 0.0722 * rgb.b;\n"
-    s = s + "    let cb = -0.114572 * rgb.r - 0.385428 * rgb.g + 0.5 * rgb.b;\n"
-    s = s + "    let cr =  0.5 * rgb.r - 0.454153 * rgb.g - 0.045847 * rgb.b;\n"
-    s = s + "    if (full_range != 0u) { return vec3<f32>(y, cb + 0.5, cr + 0.5); }\n"
-    s = s + "    return vec3<f32>(y * (219.0 / 255.0) + (16.0 / 255.0), cb * (224.0 / 255.0) + (128.0 / 255.0), cr * (224.0 / 255.0) + (128.0 / 255.0));\n"
-    s = s + "}\n\n"
 
-    s = s + "fn sample_src(uv: vec2<f32>) -> vec3<f32> {\n"
-    s = s + "    let y = textureSampleLevel(srcY, samp, uv, 0.0).r;\n"
-    s = s + "    let c = textureSampleLevel(srcUV, samp, uv, 0.0).rg;\n"
-    s = s + "    return ycbcr_to_rgb(y, c, u.flags.y);\n"
-    s = s + "}\n\n"
 
-    s = s + "fn eval_pixel(px: u32, py: u32) -> vec3<f32> {\n"
-    s = s + "    var norm = (vec2<f32>(f32(px), f32(py)) + 0.5) / vec2<f32>(f32(u.dims.z), f32(u.dims.w));\n"
-    if cfg.rotate_deg == 90 { s = s + "    norm = vec2<f32>(norm.y, 1.0 - norm.x);\n" }
-    else if cfg.rotate_deg == 180 { s = s + "    norm = vec2<f32>(1.0 - norm.x, 1.0 - norm.y);\n" }
-    else if cfg.rotate_deg == 270 { s = s + "    norm = vec2<f32>(1.0 - norm.y, norm.x);\n" }
-    if cfg.flip_h { s = s + "    norm.x = 1.0 - norm.x;\n" }
-    if cfg.flip_v { s = s + "    norm.y = 1.0 - norm.y;\n" }
-    s = s + emit_rot_rad_setup("wgsl", "u.dims.z", "u.dims.w", cfg.rotate_rad)
-    s = s + "    let src_uv = u.crop.xy + norm * u.crop.zw;\n"
+    _ := s.write_str("}\n\nfn rgb_to_ycbcr(rgb_in: vec3<f32>, full_range: u32) -> vec3<f32> {\n    let rgb = clamp(rgb_in, vec3<f32>(0.0), vec3<f32>(1.0));\n    let y  =  0.2126 * rgb.r + 0.7152 * rgb.g + 0.0722 * rgb.b;\n    let cb = -0.114572 * rgb.r - 0.385428 * rgb.g + 0.5 * rgb.b;\n    let cr =  0.5 * rgb.r - 0.454153 * rgb.g - 0.045847 * rgb.b;\n    if (full_range != 0u) { return vec3<f32>(y, cb + 0.5, cr + 0.5); }\n    return vec3<f32>(y * (219.0 / 255.0) + (16.0 / 255.0), cb * (224.0 / 255.0) + (128.0 / 255.0), cr * (224.0 / 255.0) + (128.0 / 255.0));\n}\n\nfn sample_src(uv: vec2<f32>) -> vec3<f32> {\n    let y = textureSampleLevel(srcY, samp, uv, 0.0).r;\n    let c = textureSampleLevel(srcUV, samp, uv, 0.0).rg;\n    return ycbcr_to_rgb(y, c, u.flags.y);\n}\n\nfn eval_pixel(px: u32, py: u32) -> vec3<f32> {\n    var norm = (vec2<f32>(f32(px), f32(py)) + 0.5) / vec2<f32>(f32(u.dims.z), f32(u.dims.w));\n")
+    if cfg.rotate_deg == 90  { _ := s.write_str("    norm = vec2<f32>(norm.y, 1.0 - norm.x);\n") }
+    else if cfg.rotate_deg == 180  { _ := s.write_str("    norm = vec2<f32>(1.0 - norm.x, 1.0 - norm.y);\n") }
+    else if cfg.rotate_deg == 270  { _ := s.write_str("    norm = vec2<f32>(1.0 - norm.y, norm.x);\n") }
+    if cfg.flip_h  { _ := s.write_str("    norm.x = 1.0 - norm.x;\n") }
+    if cfg.flip_v  { _ := s.write_str("    norm.y = 1.0 - norm.y;\n") }
+    _ := s.write_str(emit_rot_rad_setup("wgsl", "u.dims.z", "u.dims.w", cfg.rotate_rad))
+    _ := s.write_str("    let src_uv = u.crop.xy + norm * u.crop.zw;\n")
     if cfg.do_sharpen {
-        s = s + "    var sy = textureSampleLevel(srcY, samp, src_uv, 0.0).r;\n"
-        s = s + "    if (u.fx.x > 0.001) {\n"
-        s = s + "        let su = vec2<f32>(u.crop.z / max(1.0, f32(u.dims.z)), 0.0);\n"
-        s = s + "        let sv = vec2<f32>(0.0, u.crop.w / max(1.0, f32(u.dims.w)));\n"
-        s = s + "        let y_avg = (textureSampleLevel(srcY, samp, clamp(src_uv - su, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).r +\n"
-        s = s + "                     textureSampleLevel(srcY, samp, clamp(src_uv + su, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).r +\n"
-        s = s + "                     textureSampleLevel(srcY, samp, clamp(src_uv - sv, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).r +\n"
-        s = s + "                     textureSampleLevel(srcY, samp, clamp(src_uv + sv, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).r) * 0.25;\n"
-        s = s + "        sy = clamp(sy + (sy - y_avg) * (u.fx.x * 1.5), 0.0, 1.0);\n"
-        s = s + "    }\n"
-        s = s + "    var rgb = ycbcr_to_rgb(sy, textureSampleLevel(srcUV, samp, src_uv, 0.0).rg, u.flags.y);\n"
+        _ := s.write_str("    var sy = textureSampleLevel(srcY, samp, src_uv, 0.0).r;\n")
+        _ := s.write_str("    if (u.fx.x > 0.001) {\n")
+        _ := s.write_str("        let su = vec2<f32>(u.crop.z / max(1.0, f32(u.dims.z)), 0.0);\n")
+        _ := s.write_str("        let sv = vec2<f32>(0.0, u.crop.w / max(1.0, f32(u.dims.w)));\n")
+        _ := s.write_str("        let y_avg = (textureSampleLevel(srcY, samp, clamp(src_uv - su, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).r +\n")
+        _ := s.write_str("                     textureSampleLevel(srcY, samp, clamp(src_uv + su, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).r +\n")
+        _ := s.write_str("                     textureSampleLevel(srcY, samp, clamp(src_uv - sv, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).r +\n")
+        _ := s.write_str("                     textureSampleLevel(srcY, samp, clamp(src_uv + sv, vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).r) * 0.25;\n")
+        _ := s.write_str("        sy = clamp(sy + (sy - y_avg) * (u.fx.x * 1.5), 0.0, 1.0);\n")
+        _ := s.write_str("    }\n")
+        _ := s.write_str("    var rgb = ycbcr_to_rgb(sy, textureSampleLevel(srcUV, samp, src_uv, 0.0).rg, u.flags.y);\n")
     } else {
-        s = s + "    var rgb = sample_src(src_uv);\n"
+        _ := s.write_str("    var rgb = sample_src(src_uv);\n")
     }
     if rot_rad_active(cfg.rotate_rad) {
-        s = s + "    if (rot_oob) { rgb = vec3<f32>(0.0); }\n"
+        _ := s.write_str("    if (rot_oob) { rgb = vec3<f32>(0.0); }\n")
     }
     if cfg.do_tonemap {
         if cfg.src_transfer == color.TRC_HLG {
-            s = s + "    let lo_h = (rgb * rgb) / 3.0;\n"
-            s = s + "    let hi_h = (exp((rgb - 0.55991073) / 0.17883277) + 0.28466892) / 12.0;\n"
-            s = s + "    let lin_h = select(hi_h, lo_h, rgb <= vec3<f32>(0.5));\n"
-            s = s + "    let ys_h = dot(lin_h, vec3<f32>(0.2627, 0.6780, 0.0593));\n"
-            s = s + "    var lin = lin_h * pow(max(ys_h, 1e-6), 0.2) * (1000.0 / 203.0);\n"
+            _ := s.write_str("    let lo_h = (rgb * rgb) / 3.0;\n")
+            _ := s.write_str("    let hi_h = (exp((rgb - 0.55991073) / 0.17883277) + 0.28466892) / 12.0;\n")
+            _ := s.write_str("    let lin_h = select(hi_h, lo_h, rgb <= vec3<f32>(0.5));\n")
+            _ := s.write_str("    let ys_h = dot(lin_h, vec3<f32>(0.2627, 0.6780, 0.0593));\n")
+            _ := s.write_str("    var lin = lin_h * pow(max(ys_h, 1e-6), 0.2) * (1000.0 / 203.0);\n")
         } else {
-            s = s + "    let vp = pow(max(rgb, vec3<f32>(0.0)), vec3<f32>(1.0 / 78.84375));\n"
-            s = s + "    var lin = pow(max(vp - 0.8359375, vec3<f32>(0.0)) / max(18.8515625 - 18.6875 * vp, vec3<f32>(1e-6)), vec3<f32>(1.0 / 0.1593017578125)) * (10000.0 / 203.0);\n"
+            _ := s.write_str("    let vp = pow(max(rgb, vec3<f32>(0.0)), vec3<f32>(1.0 / 78.84375));\n")
+            _ := s.write_str("    var lin = pow(max(vp - 0.8359375, vec3<f32>(0.0)) / max(18.8515625 - 18.6875 * vp, vec3<f32>(1e-6)), vec3<f32>(1.0 / 0.1593017578125)) * (10000.0 / 203.0);\n")
         }
         if cfg.do_gamut_2020_to_709 {
-            s = s + "    lin = max(vec3<f32>(1.6604910 * lin.r - 0.5876411 * lin.g - 0.0728499 * lin.b,\n"
-            s = s + "                        -0.1245505 * lin.r + 1.1328999 * lin.g - 0.0083494 * lin.b,\n"
-            s = s + "                        -0.0181508 * lin.r - 0.1005789 * lin.g + 1.1187297 * lin.b), vec3<f32>(0.0));\n"
+            _ := s.write_str("    lin = max(vec3<f32>(1.6604910 * lin.r - 0.5876411 * lin.g - 0.0728499 * lin.b,\n")
+            _ := s.write_str("                        -0.1245505 * lin.r + 1.1328999 * lin.g - 0.0083494 * lin.b,\n")
+            _ := s.write_str("                        -0.0181508 * lin.r - 0.1005789 * lin.g + 1.1187297 * lin.b), vec3<f32>(0.0));\n")
         }
-        s = s + "    let mapped = clamp((lin * (2.51 * lin + 0.03)) / max(lin * (2.43 * lin + 0.59) + 0.14, vec3<f32>(1e-6)), vec3<f32>(0.0), vec3<f32>(1.0));\n"
-        s = s + "    rgb = select(1.099 * pow(max(mapped, vec3<f32>(1e-6)), vec3<f32>(0.45)) - 0.099, 4.5 * mapped, mapped < vec3<f32>(0.018));\n"
+        _ := s.write_str("    let mapped = clamp((lin * (2.51 * lin + 0.03)) / max(lin * (2.43 * lin + 0.59) + 0.14, vec3<f32>(1e-6)), vec3<f32>(0.0), vec3<f32>(1.0));\n")
+        _ := s.write_str("    rgb = select(1.099 * pow(max(mapped, vec3<f32>(1e-6)), vec3<f32>(0.45)) - 0.099, 4.5 * mapped, mapped < vec3<f32>(0.018));\n")
     }
     if cfg.do_grade {
-        s = s + "    rgb = (rgb * exp2(u.grade.x) - 0.5) * u.grade.y + 0.5;\n"
-        s = s + "    rgb = mix(vec3<f32>(dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722))), rgb, u.grade.z);\n"
-        s = s + "    rgb = pow(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / max(u.grade.w, 0.05)));\n"
+        _ := s.write_str("    rgb = (rgb * exp2(u.grade.x) - 0.5) * u.grade.y + 0.5;\n")
+        _ := s.write_str("    rgb = mix(vec3<f32>(dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722))), rgb, u.grade.z);\n")
+        _ := s.write_str("    rgb = pow(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / max(u.grade.w, 0.05)));\n")
     }
     if cfg.do_lut3d {
-        s = s + "    if (u.flags.w != 0u) {\n"
-        s = s + "        let lsz = max(vec3<f32>(textureDimensions(lutTex)), vec3<f32>(1.0));\n"
-        s = s + "        let luv = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * ((lsz - vec3<f32>(1.0)) / lsz) + (vec3<f32>(0.5) / lsz);\n"
-        s = s + "        rgb = clamp(textureSampleLevel(lutTex, samp, luv, 0.0).rgb, vec3<f32>(0.0), vec3<f32>(1.0));\n"
-        s = s + "    }\n"
+        _ := s.write_str("    if (u.flags.w != 0u) {\n")
+        _ := s.write_str("        let lsz = max(vec3<f32>(textureDimensions(lutTex)), vec3<f32>(1.0));\n")
+        _ := s.write_str("        let luv = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * ((lsz - vec3<f32>(1.0)) / lsz) + (vec3<f32>(0.5) / lsz);\n")
+        _ := s.write_str("        rgb = clamp(textureSampleLevel(lutTex, samp, luv, 0.0).rgb, vec3<f32>(0.0), vec3<f32>(1.0));\n")
+        _ := s.write_str("    }\n")
     }
     if cfg.do_vignette {
-        s = s + "    let hdim = 0.5 * max(vec2<f32>(f32(u.dims.z), f32(u.dims.w)), vec2<f32>(1.0));\n"
-        s = s + "    let dpx = vec2<f32>(f32(px) + 0.5, f32(py) + 0.5) - hdim;\n"
-        s = s + "    let v_c = cos(min(0.78539816 * u.fx.y * (length(dpx) / max(length(hdim), 1.0)), 1.5707963));\n"
-        s = s + "    let v2 = v_c * v_c;\n"
-        s = s + "    rgb = rgb * (v2 * v2);\n"
+        _ := s.write_str("    let hdim = 0.5 * max(vec2<f32>(f32(u.dims.z), f32(u.dims.w)), vec2<f32>(1.0));\n")
+        _ := s.write_str("    let dpx = vec2<f32>(f32(px) + 0.5, f32(py) + 0.5) - hdim;\n")
+        _ := s.write_str("    let v_c = cos(min(0.78539816 * u.fx.y * (length(dpx) / max(length(hdim), 1.0)), 1.5707963));\n")
+        _ := s.write_str("    let v2 = v_c * v_c;\n")
+        _ := s.write_str("    rgb = rgb * (v2 * v2);\n")
     }
     fx_stages_w := parse_fx_spec(&cfg.fx_spec)
     if fx_stages_w.len > 0 {
-        s = s + emit_wgsl_fx_block(&fx_stages_w)
+        _ := s.write_str(emit_wgsl_fx_block(&fx_stages_w))
     }
     if cfg.do_overlay {
-        s = s + "    if (u.flags.x != 0u) {\n"
-        s = s + "        let ouv = (vec2<f32>(f32(px), f32(py)) - u.ov_rect.xy) / max(u.ov_rect.zw, vec2<f32>(1.0));\n"
-        s = s + "        if (all(ouv >= vec2<f32>(0.0)) && all(ouv <= vec2<f32>(1.0))) {\n"
-        s = s + "            let ov = textureSampleLevel(ovTex, samp, ouv, 0.0);\n"
-        s = s + "            rgb = mix(rgb, ov.rgb, ov.a);\n"
-        s = s + "        }\n"
-        s = s + "    }\n"
+        _ := s.write_str("    if (u.flags.x != 0u) {\n")
+        _ := s.write_str("        let ouv = (vec2<f32>(f32(px), f32(py)) - u.ov_rect.xy) / max(u.ov_rect.zw, vec2<f32>(1.0));\n")
+        _ := s.write_str("        if (all(ouv >= vec2<f32>(0.0)) && all(ouv <= vec2<f32>(1.0))) {\n")
+        _ := s.write_str("            let ov = textureSampleLevel(ovTex, samp, ouv, 0.0);\n")
+        _ := s.write_str("            rgb = mix(rgb, ov.rgb, ov.a);\n")
+        _ := s.write_str("        }\n")
+        _ := s.write_str("    }\n")
     }
     if cfg.do_sub {
-        s = s + "    if (u.tc_info.x != 0u) {\n"
-        s = s + "        let suv = (vec2<f32>(f32(px), f32(py)) - u.sub_rect.xy) / max(u.sub_rect.zw, vec2<f32>(1.0));\n"
-        s = s + "        if (all(suv >= vec2<f32>(0.0)) && all(suv <= vec2<f32>(1.0))) {\n"
-        s = s + "            let sv = textureSampleLevel(subTex, samp, suv, 0.0);\n"
-        s = s + "            rgb = clamp(sv.rgb + rgb * (1.0 - sv.a), vec3<f32>(0.0), vec3<f32>(1.0));\n"
-        s = s + "        }\n"
-        s = s + "    }\n"
+        _ := s.write_str("    if (u.tc_info.x != 0u) {\n")
+        _ := s.write_str("        let suv = (vec2<f32>(f32(px), f32(py)) - u.sub_rect.xy) / max(u.sub_rect.zw, vec2<f32>(1.0));\n")
+        _ := s.write_str("        if (all(suv >= vec2<f32>(0.0)) && all(suv <= vec2<f32>(1.0))) {\n")
+        _ := s.write_str("            let sv = textureSampleLevel(subTex, samp, suv, 0.0);\n")
+        _ := s.write_str("            rgb = clamp(sv.rgb + rgb * (1.0 - sv.a), vec3<f32>(0.0), vec3<f32>(1.0));\n")
+        _ := s.write_str("        }\n")
+        _ := s.write_str("    }\n")
     }
-    s = s + "    return rgb_to_ycbcr(rgb, u.flags.z);\n"
-    s = s + "}\n\n"
 
-    s = s + "@compute @workgroup_size(16, 16, 1)\n"
-    s = s + "fn xum_fused_kernel(@builtin(global_invocation_id) gid: vec3<u32>) {\n"
-    s = s + "    let x0 = gid.x * 2u; let y0 = gid.y * 2u;\n"
-    s = s + "    if (x0 >= u.dims.z || y0 >= u.dims.w) { return; }\n"
-    s = s + "    let x1 = min(x0 + 1u, u.dims.z - 1u); let y1 = min(y0 + 1u, u.dims.w - 1u);\n"
-    s = s + "    let p00 = eval_pixel(x0, y0); let p10 = eval_pixel(x1, y0);\n"
-    s = s + "    let p01 = eval_pixel(x0, y1); let p11 = eval_pixel(x1, y1);\n"
-    s = s + "    textureStore(dstY, vec2<i32>(i32(x0), i32(y0)), vec4<f32>(p00.x, 0.0, 0.0, 1.0));\n"
-    s = s + "    if (x0 + 1u < u.dims.z) { textureStore(dstY, vec2<i32>(i32(x1), i32(y0)), vec4<f32>(p10.x, 0.0, 0.0, 1.0)); }\n"
-    s = s + "    if (y0 + 1u < u.dims.w) { textureStore(dstY, vec2<i32>(i32(x0), i32(y1)), vec4<f32>(p01.x, 0.0, 0.0, 1.0)); }\n"
-    s = s + "    if (x0 + 1u < u.dims.z && y0 + 1u < u.dims.w) { textureStore(dstY, vec2<i32>(i32(x1), i32(y1)), vec4<f32>(p11.x, 0.0, 0.0, 1.0)); }\n"
-    s = s + "    let avg_uv = (p00.yz + p10.yz + p01.yz + p11.yz) * 0.25;\n"
-    s = s + "    textureStore(dstUV, vec2<i32>(i32(gid.x), i32(gid.y)), vec4<f32>(avg_uv.x, avg_uv.y, 0.0, 1.0));\n"
-    s = s + "}\n"
-    << s
+    _ := s.write_str("    return rgb_to_ycbcr(rgb, u.flags.z);\n}\n\n@compute @workgroup_size(16, 16, 1)\nfn xum_fused_kernel(@builtin(global_invocation_id) gid: vec3<u32>) {\n    let x0 = gid.x * 2u; let y0 = gid.y * 2u;\n    if (x0 >= u.dims.z || y0 >= u.dims.w) { return; }\n    let x1 = min(x0 + 1u, u.dims.z - 1u); let y1 = min(y0 + 1u, u.dims.w - 1u);\n    let p00 = eval_pixel(x0, y0); let p10 = eval_pixel(x1, y0);\n    let p01 = eval_pixel(x0, y1); let p11 = eval_pixel(x1, y1);\n    textureStore(dstY, vec2<i32>(i32(x0), i32(y0)), vec4<f32>(p00.x, 0.0, 0.0, 1.0));\n    if (x0 + 1u < u.dims.z) { textureStore(dstY, vec2<i32>(i32(x1), i32(y0)), vec4<f32>(p10.x, 0.0, 0.0, 1.0)); }\n    if (y0 + 1u < u.dims.w) { textureStore(dstY, vec2<i32>(i32(x0), i32(y1)), vec4<f32>(p01.x, 0.0, 0.0, 1.0)); }\n    if (x0 + 1u < u.dims.z && y0 + 1u < u.dims.w) { textureStore(dstY, vec2<i32>(i32(x1), i32(y1)), vec4<f32>(p11.x, 0.0, 0.0, 1.0)); }\n    let avg_uv = (p00.yz + p10.yz + p01.yz + p11.yz) * 0.25;\n    textureStore(dstUV, vec2<i32>(i32(gid.x), i32(gid.y)), vec4<f32>(avg_uv.x, avg_uv.y, 0.0, 1.0));\n}\n")
+    << s.bytes()
 }
-
-pub fn emit_shader_for_backend(cfg &FusionConfig, backend &string) string {
+pub 
+fn emit_shader_for_backend(cfg &FusionConfig, backend &string) string {
     b := backend + ""
     if b == "d3d12" || b == "hlsl" || b == "dxil" {
         << emit_d3d12_hlsl(cfg)

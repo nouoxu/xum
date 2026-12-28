@@ -2032,7 +2032,7 @@ fn collect_compat_rgba_frames(plan &FfPlan, is_video_out bool,
     $final_w := 0
     $final_h := 0
     $limit := plan.vframes
-    if limit <= 0 { limit = 10000 }
+    if limit <= 0 { limit = 2147483647 }
     else if plan.thumbnail_n >= 2 {
         limit = plan.vframes * plan.thumbnail_n
         if limit > 10000 { limit = 10000 }
@@ -2657,8 +2657,406 @@ pub fn execute_dyn_expr_video(plan $&FfPlan) int {
     $dh := 0
     $fps_f := 25.0
     $has_alpha := false
+    if can_stream_dyn_expr_video(plan) {
+        << stream_dyn_expr_video_p4(plan) >>>
+    }
     frames := collect_compat_rgba_frames(plan, true, $&dw, $&dh, $&fps_f, $&has_alpha) >>>
     << encode_rgba_frames_to_video_p4(plan, &frames, dw, dh, fps_f, has_alpha) >>>
+}
+
+fn can_stream_dyn_expr_video(plan &FfPlan) bool {
+    if plan.inputs.len == 0 { << false }
+    if plan.is_img_seq_in || plan.is_rawvideo_in || plan.is_y4m_in || has_image_ext(&plan.inputs[0].path) {
+        << false
+    }
+    want_alpha := is_alpha_pix_fmt_p4(&plan.out_pix_fmt) || plan.compose_mode == "chromakey" ||
+                  plan.is_colorkey || plan.do_alphaextract || plan.is_alphamerge ||
+                  (plan.spec.vcodec == "prores" && plan.prores_profile == 4)
+    if want_alpha { << false }
+    if plan.vloop_count > 0 || plan.tpad_start_sec > 0.0 || plan.tpad_stop_sec > 0.0 ||
+       plan.tmix_frames >= 2 || plan.lagfun_decay > 0.0 || plan.deflicker_size >= 2 ||
+       plan.decimate_cycle >= 2 || plan.mpdecimate_hi > 0 || plan.thumbnail_n >= 2 {
+        << false
+    }
+    << true
+}
+
+fn stream_dyn_expr_video_p4(plan $&FfPlan) int {
+    $ov_ok := false
+    $ov_rgba := []u8{}
+    $ov_w := 0
+    $ov_h := 0
+    if plan.has_overlay_img && plan.spec.overlay_path.len > 0 {
+        ov_im := overlay.load_image_rgba(plan.spec.overlay_path + "") >>>
+        ov_ok = true
+        ov_rgba.reserve(ov_im.rgba.len)
+        for oi in 0:ov_im.rgba.len { ov_rgba.push(ov_im.rgba[oi]) }
+        ov_w = ov_im.width
+        ov_h = ov_im.height
+    }
+
+    $m := mmap.open(plan.inputs[0].path + "") >>>
+    info := detect.probe_mapping(&m, plan.inputs[0].path + "") >>> (err) {
+        close_m_q($&m)
+        >> errors.new(err.msg())
+    }
+    $vidx := -1
+    for i in 0:info.streams.len {
+        if info.streams[i].kind == media.TRACK_VIDEO && info.streams[i].samples.len > 0 {
+            vidx = i
+            <-
+        }
+    }
+    if vidx < 0 {
+        close_m_q($&m)
+        >> errors.new("xum --ffmpeg: input has no video stream")
+    }
+    vs := &info.streams[vidx]
+    $src_fps := vs.fps.to_f64()
+    if src_fps <= 0.1 { src_fps = 30.0 }
+    $fps_f := src_fps
+    if plan.out_fps > 0.1 { fps_f = plan.out_fps }
+    else if plan.fps_target > 0 { fps_f = f64(plan.fps_target) }
+    $fps := int(fps_f + 0.5)
+    if fps < 1 { fps = 1 }
+
+    $tw := 0
+    $th := 0
+    resolve_target_dims_p4(plan, vs.width, vs.height, true, $&tw, $&th)
+    dw := even_dim_p2(tw)
+    dh := even_dim_p2(th)
+
+    $use_port_dec := hw.portable_video_available()
+    $use_apple_dec := !use_port_dec && hw.apple_available() && (vs.codec == media.CODEC_H264 || vs.codec == media.CODEC_HEVC)
+    if !use_port_dec && !use_apple_dec {
+        close_m_q($&m)
+        >> errors.new("xum --ffmpeg: no video decoder available for RGBA/dynamic filter pass")
+    }
+
+    out := plan.output_path + ""
+    vdat_path := platform.unique_temp_path("", "xum_dyn", ".tmp")
+    $cid := media.CODEC_H264
+    $ctag := "avc1"
+    $ebox := "avcC"
+    $vname := "h264"
+    resolve_frame_enc_codec(plan, &out, $&cid, $&ctag, $&ebox, $&vname)
+    $use_apple_enc := hw.apple_available() &&
+                      (cid == media.CODEC_H264 || cid == media.CODEC_HEVC || cid == media.CODEC_PRORES) &&
+                      plan.spec.backend != "portable"
+    if !use_apple_enc && !hw.portable_video_available() {
+        close_m_q($&m)
+        >> errors.new("xum --ffmpeg [dyn_expr]: no video encoder available")
+    }
+    $gop := plan.spec.gop_size
+    if gop <= 0 { gop = fps * 2 }
+    if gop < 1 { gop = 1 }
+    $q := 0.85
+    if plan.spec.quality > 0.0 && plan.spec.quality <= 1.0 { q = plan.spec.quality }
+    $br_bps := plan.spec.bitrate_kbps * 1000
+    $prof_p4 := plan.prores_profile
+    $enc_cid := cid
+    if cid == media.CODEC_PRORES && prof_p4 > 0 { enc_cid = cid | (prof_p4 << 8) }
+
+    $limit := plan.vframes
+    if limit <= 0 { limit = 2147483647 }
+    sw := vs.width
+    sh := vs.height
+    dec_bytes := sw * sh * 3
+    $rgb := []u8{}
+    rgb.resize_zero(dec_bytes)
+
+    $ss_ms := plan.spec.trim_start_ms
+    if ss_ms <= 0 && plan.inputs.len > 0 && plan.inputs[0].ss_ms > 0 { ss_ms = plan.inputs[0].ss_ms }
+    $dur_ms := plan.spec.trim_duration_ms
+    if dur_ms <= 0 && plan.inputs.len > 0 && plan.inputs[0].t_ms > 0 { dur_ms = plan.inputs[0].t_ms }
+    $start_s := f64(ss_ms) / 1000.0
+    if start_s < 0.0 { start_s = 0.0 }
+    has_end := dur_ms > 0
+    end_s := start_s + f64(dur_ms) / 1000.0
+    $tot_vid_dur := 0.0
+    if has_end { tot_vid_dur = f64(dur_ms) / 1000.0 }
+    else if vs.duration_ms > 0 { tot_vid_dur = f64(vs.duration_ms) / 1000.0 - start_s }
+    else { tot_vid_dur = f64(vs.samples.len) / src_fps - start_s }
+    if tot_vid_dur < 0.05 { tot_vid_dur = 0.05 }
+    $next_t := start_s
+    $dt := 0.0
+    if plan.out_fps > 0.0 || plan.fps_target > 0 { dt = 1.0 / fps_f }
+    $ts := 1000
+    if vs.timebase.is_valid() && vs.timebase.num == 1 && vs.timebase.den > 0 { ts = vs.timebase.den }
+    $ts_f := f64(ts)
+    if vs.timebase.is_valid() && vs.timebase.num > 0 && vs.timebase.den > 0 {
+        ts_f = f64(vs.timebase.den) / f64(vs.timebase.num)
+    }
+    $base_pts := 0
+    if vs.samples.len > 0 {
+        $sn := vs.samples.len
+        if sn > 16 { sn = 16 }
+        base_pts = vs.samples[0].pts
+        for k in 1:sn {
+            if vs.samples[k].pts < base_pts { base_pts = vs.samples[k].pts }
+        }
+    }
+    vm := strings.to_lower(&plan.vsync_mode)
+    vsync_cfr := vm == "cfr" || vm == "1"
+    need_prev := plan.do_deinterlace || plan.hqdn3d_spec.len > 0 || plan.tblend_mode.len > 0
+    $prev_rgba := []u8{}
+    $last_fr := []u8{}
+    $enc_count := 0
+    $dec_idx := 0
+
+    $aenc_list := []hw.ImgEncoder{}
+    $penc_list := []hw.PortableVideoEncoder{}
+    use_rgba_feed := (cid == media.CODEC_PNG || cid == media.CODEC_QTRLE || (cid == media.CODEC_PRORES && prof_p4 == 4))
+    if use_apple_enc {
+        aenc_list.push(hw.open_img_encoder(enc_cid, dw, dh, fps * 1000, br_bps, gop, f32(q), vdat_path + "") >>> (err) {
+            close_m_q($&m)
+            rm_all_q(vdat_path + "")
+            >> errors.new(err.msg())
+        })
+    } else {
+        $pbr := br_bps
+        if pbr <= 0 {
+            pbr = dw * dh * 3
+            if pbr < 1200000 { pbr = 1200000 }
+        }
+        penc_list.push(hw.open_portable_video_encoder(enc_cid, dw, dh, fps, 1, pbr, gop, vdat_path + "") >>> (err) {
+            close_m_q($&m)
+            rm_all_q(vdat_path + "")
+            >> errors.new(err.msg())
+        })
+    }
+
+    if use_port_dec {
+        $pdec := hw.open_portable_video_decoder(vs.codec, sw, sh, &vs.extradata, sw, sh) >>> (err) {
+            if use_apple_enc { aenc_list[0].close() } else { penc_list[0].close() }
+            close_m_q($&m)
+            rm_all_q(vdat_path + "")
+            >> errors.new(err.msg())
+        }
+        unsafe {
+            base_ptr := m.raw_ptr()
+            mlen := m.len()
+            $si := 0
+            $flushed := false
+            $got_pts := 0
+            while enc_count < limit {
+                while pdec.ready() == 0 && si < vs.samples.len {
+                    ent := vs.samples[si]
+                    si += 1
+                    if ent.size > 0 && ent.offset >= 0 && ent.offset <= mlen && ent.size <= mlen - ent.offset {
+                        _ := pdec.feed_ptr(ffi.offset(base_ptr, ent.offset), ent.size, ent.pts, ent.dts)
+                    }
+                }
+                if pdec.ready() == 0 && !flushed {
+                    flushed = true
+                    _ := pdec.flush()
+                }
+                if pdec.ready() == 0 { <- }
+                got := pdec.pop_rgb24($&rgb, $&got_pts)
+                if got < dec_bytes { <- }
+                $t_cur := f64(dec_idx) / src_fps
+                if ts_f > 0.0 {
+                    dp := f64(got_pts - base_pts) / ts_f
+                    if dp >= 0.0 { t_cur = dp }
+                }
+                raw_idx := dec_idx
+                dec_idx += 1
+                if has_end && t_cur >= end_s - 0.0005 { <- }
+                if t_cur + 0.0005 < next_t { -> }
+                if dt > 0.0 { next_t = next_t + dt } else { next_t = -1.0 }
+                if plan.frame_step >= 2 {
+                    fs_mod := plan.frame_step
+                    if fs_mod > 0 && (raw_idx % fs_mod) != 0 { -> }
+                }
+                if plan.select_expr.len > 0 {
+                    is_key_f := sample_is_keyframe_p4(vs, got_pts, raw_idx, true)
+                    sel := eval_ff_select_expr(&plan.select_expr, f64(sw), f64(sh), f64(tw), f64(th), t_cur, f64(raw_idx), is_key_f)
+                    if sel == 0.0 {
+                        if vsync_cfr && last_fr.len > 0 && enc_count < limit {
+                            _ := feed_stream_frame_p4(use_apple_enc, use_rgba_feed, $&aenc_list, $&penc_list, &last_fr, dw, dh, enc_count) >>> (err) {
+                                pdec.close()
+                                if use_apple_enc { aenc_list[0].close() } else { penc_list[0].close() }
+                                close_m_q($&m)
+                                rm_all_q(vdat_path + "")
+                                >> errors.new(err.msg())
+                            }
+                            enc_count += 1
+                        }
+                        ->
+                    }
+                }
+                base_rgba := rgb24_to_rgba_p4(&rgb, sw, sh)
+                $ow_o := 0
+                $oh_o := 0
+                $t_rel := t_cur - start_s
+                if t_rel < 0.0 { t_rel = 0.0 }
+                fr := process_single_rgba_frame(plan, &base_rgba, &prev_rgba, sw, sh,
+                                                ov_ok, &ov_rgba, ov_w, ov_h,
+                                                t_rel, enc_count, tot_vid_dur, tw, th, false, $&ow_o, $&oh_o)
+                if need_prev { prev_rgba = clone_rgba_bytes(&base_rgba) }
+                if vsync_cfr && plan.select_expr.len > 0 { last_fr = clone_rgba_bytes(&fr) }
+                _ := feed_stream_frame_p4(use_apple_enc, use_rgba_feed, $&aenc_list, $&penc_list, &fr, dw, dh, enc_count) >>> (err) {
+                    pdec.close()
+                    if use_apple_enc { aenc_list[0].close() } else { penc_list[0].close() }
+                    close_m_q($&m)
+                    rm_all_q(vdat_path + "")
+                    >> errors.new(err.msg())
+                }
+                enc_count += 1
+            }
+        }
+        pdec.close()
+    } else {
+        $adec := hw.open_apple_decoder_rgb24(vs.codec, sw, sh, &vs.extradata, vs.has_bframes, sw, sh) >>> (err) {
+            if use_apple_enc { aenc_list[0].close() } else { penc_list[0].close() }
+            close_m_q($&m)
+            rm_all_q(vdat_path + "")
+            >> errors.new(err.msg())
+        }
+        unsafe {
+            base_ptr := m.raw_ptr()
+            mlen := m.len()
+            $si := 0
+            $flushed := false
+            $hit_end := false
+            while enc_count < limit && !hit_end {
+                if si < vs.samples.len {
+                    ent := vs.samples[si]
+                    si += 1
+                    if ent.size > 0 && ent.offset >= 0 && ent.offset <= mlen && ent.size <= mlen - ent.offset {
+                        _ := adec.feed_ptr(ffi.offset(base_ptr, ent.offset), ent.size, ent.pts, ent.dts, ent.duration, ts) >>> (err) { <- }
+                    }
+                } else if !flushed {
+                    flushed = true
+                    _ := adec.flush() >>> (err) { <- }
+                }
+                while adec.ready() && enc_count < limit {
+                    got := adec.pop_y_into(ffi.bytes_mut_ptr($&rgb), dec_bytes)
+                    if got < dec_bytes { <- }
+                    t_cur := f64(dec_idx) / src_fps
+                    raw_idx := dec_idx
+                    dec_idx += 1
+                    if has_end && t_cur >= end_s - 0.0005 { hit_end = true <- }
+                    if t_cur + 0.0005 < next_t { -> }
+                    if dt > 0.0 { next_t = next_t + dt } else { next_t = -1.0 }
+                    if plan.frame_step >= 2 {
+                        fs_mod := plan.frame_step
+                        if fs_mod > 0 && (raw_idx % fs_mod) != 0 { -> }
+                    }
+                    if plan.select_expr.len > 0 {
+                        is_key_f := sample_is_keyframe_p4(vs, 0, raw_idx, false)
+                        sel := eval_ff_select_expr(&plan.select_expr, f64(sw), f64(sh), f64(tw), f64(th), t_cur, f64(raw_idx), is_key_f)
+                        if sel == 0.0 {
+                            if vsync_cfr && last_fr.len > 0 && enc_count < limit {
+                                _ := feed_stream_frame_p4(use_apple_enc, use_rgba_feed, $&aenc_list, $&penc_list, &last_fr, dw, dh, enc_count) >>> (err) {
+                                    adec.close()
+                                    if use_apple_enc { aenc_list[0].close() } else { penc_list[0].close() }
+                                    close_m_q($&m)
+                                    rm_all_q(vdat_path + "")
+                                    >> errors.new(err.msg())
+                                }
+                                enc_count += 1
+                            }
+                            ->
+                        }
+                    }
+                    base_rgba := rgb24_to_rgba_p4(&rgb, sw, sh)
+                    $ow_o := 0
+                    $oh_o := 0
+                    $t_rel := t_cur - start_s
+                    if t_rel < 0.0 { t_rel = 0.0 }
+                    fr := process_single_rgba_frame(plan, &base_rgba, &prev_rgba, sw, sh,
+                                                    ov_ok, &ov_rgba, ov_w, ov_h,
+                                                    t_rel, enc_count, tot_vid_dur, tw, th, false, $&ow_o, $&oh_o)
+                    if need_prev { prev_rgba = clone_rgba_bytes(&base_rgba) }
+                    if vsync_cfr && plan.select_expr.len > 0 { last_fr = clone_rgba_bytes(&fr) }
+                    _ := feed_stream_frame_p4(use_apple_enc, use_rgba_feed, $&aenc_list, $&penc_list, &fr, dw, dh, enc_count) >>> (err) {
+                        adec.close()
+                        if use_apple_enc { aenc_list[0].close() } else { penc_list[0].close() }
+                        close_m_q($&m)
+                        rm_all_q(vdat_path + "")
+                        >> errors.new(err.msg())
+                    }
+                    enc_count += 1
+                }
+                if flushed && !adec.ready() { <- }
+            }
+        }
+        adec.close()
+    }
+    close_m_q($&m)
+    if enc_count == 0 {
+        if use_apple_enc { aenc_list[0].close() } else { penc_list[0].close() }
+        rm_all_q(vdat_path + "")
+        >> errors.new("xum --ffmpeg: decoded 0 video frames")
+    }
+    $ed := []u8{}
+    $offs := []int{}
+    $szs := []int{}
+    $ptss := []int{}
+    $dtss := []int{}
+    $durs := []int{}
+    $keys := []bool{}
+    if use_apple_enc {
+        _ := aenc_list[0].finish() >>> (err) {
+            aenc_list[0].close()
+            rm_all_q(vdat_path + "")
+            >> errors.new(err.msg())
+        }
+        ed = aenc_list[0].extradata()
+        scnt := aenc_list[0].sample_count()
+        offs.reserve(scnt) szs.reserve(scnt) ptss.reserve(scnt) dtss.reserve(scnt) durs.reserve(scnt) keys.reserve(scnt)
+        for i in 0:scnt {
+            offs.push(aenc_list[0].sample_field(i, 0))
+            szs.push(aenc_list[0].sample_field(i, 1))
+            ptss.push(aenc_list[0].sample_field(i, 2))
+            dtss.push(aenc_list[0].sample_field(i, 3))
+            durs.push(1000)
+            keys.push(aenc_list[0].sample_field(i, 5) != 0)
+        }
+        aenc_list[0].close()
+    } else {
+        fl := penc_list[0].flush()
+        if fl < 0 {
+            penc_list[0].close()
+            rm_all_q(vdat_path + "")
+            >> errors.new("xum --ffmpeg [dyn_expr]: portable encoder flush failed")
+        }
+        ed = penc_list[0].extradata()
+        scnt := penc_list[0].sample_count()
+        offs.reserve(scnt) szs.reserve(scnt) ptss.reserve(scnt) dtss.reserve(scnt) durs.reserve(scnt) keys.reserve(scnt)
+        for i in 0:scnt {
+            offs.push(penc_list[0].sample_field(i, 0))
+            szs.push(penc_list[0].sample_field(i, 1))
+            ptss.push(penc_list[0].sample_field(i, 2))
+            dtss.push(penc_list[0].sample_field(i, 3))
+            durs.push(1)
+            keys.push(penc_list[0].sample_field(i, 5) != 0)
+        }
+        penc_list[0].close()
+    }
+    << finalize_encoded_video_p4(plan, use_apple_enc, cid, ctag + "", ebox + "", vname + "", dw, dh, fps, false,
+                                 enc_count, vdat_path + "", &ed, &offs, &szs, &ptss, &dtss, &durs, &keys) >>>
+}
+
+fn feed_stream_frame_p4(use_apple_enc bool, use_rgba_feed bool,
+                        aenc_list $&[]hw.ImgEncoder, penc_list $&[]hw.PortableVideoEncoder,
+                        fr &[]u8, dw int, dh int, fi int) int {
+    if use_apple_enc {
+        _ := aenc_list[0].set_slot_rgba(0, fr, dw, dh) >>>
+        _ := aenc_list[0].render_frame(f32(1.0), f32(0.0), f32(0.0), f32(1.0), f32(0.0), f32(0.0),
+                                        f32(0.0), false, fi * 1000, 1000) >>>
+        << 0
+    }
+    $rc := 0
+    if use_rgba_feed {
+        rc = penc_list[0].feed_rgba(fr, fi, 1)
+    } else {
+        rgb := rgba_to_rgb24_p4(fr, dw, dh)
+        rc = penc_list[0].feed_rgb24(&rgb, fi, 1)
+    }
+    if rc < 0 { >> errors.new("xum --ffmpeg [dyn_expr]: portable encoder feed failed") }
+    << 0
 }
 
 fn rgba_alpha_to_gray_rgb24_p4(rgba &[]u8, w int, h int) []u8 {
@@ -2876,7 +3274,7 @@ pub fn encode_rgba_frames_to_video_p4(plan $&FfPlan, frames &[][]u8, dw_in int, 
     if fps < 1 { fps = 1 }
 
     out := plan.output_path + ""
-    vdat_path := out + ".xum_dyn_" + strconv.itoa(os.getpid()) + ".tmp"
+    vdat_path := platform.unique_temp_path("", "xum_dyn", ".tmp")
 
     $cid := media.CODEC_H264
     $ctag := "avc1"
@@ -3004,7 +3402,15 @@ pub fn encode_rgba_frames_to_video_p4(plan $&FfPlan, frames &[][]u8, dw_in int, 
         penc.close()
     }
 
-    $vs_enc := build_enc_vstream(use_apple, cid, ctag + "", ebox + "", dw, dh, fps, &ed, &offs, &szs, &ptss, &dtss, &durs, &keys)
+    << finalize_encoded_video_p4(plan, use_apple, cid, ctag + "", ebox + "", vname + "", dw, dh, fps, has_alpha,
+                                 frames.len, vdat_path + "", &ed, &offs, &szs, &ptss, &dtss, &durs, &keys) >>>
+}
+
+fn finalize_encoded_video_p4(plan $&FfPlan, use_apple bool, cid int, ctag string, ebox string, vname string,
+                             dw int, dh int, fps int, has_alpha bool, frame_count int, vdat_path string,
+                             ed &[]u8, offs &[]int, szs &[]int, ptss &[]int, dtss &[]int, durs &[]int, keys &[]bool) int {
+    out := plan.output_path + ""
+    $vs_enc := build_enc_vstream(use_apple, cid, ctag + "", ebox + "", dw, dh, fps, ed, offs, szs, ptss, dtss, durs, keys)
     if cid == media.CODEC_PRORES {
         vs_enc.color.bit_depth = 10
         vs_enc.color.chroma_subsampling = "4:2:2"
@@ -3015,7 +3421,7 @@ pub fn encode_rgba_frames_to_video_p4(plan $&FfPlan, frames &[][]u8, dw_in int, 
         vs_enc.color.chroma_subsampling = "4:4:4"
         if cid == media.CODEC_PRORES { vs_enc.codec_tag = "ap4h" }
     }
-    dur_sec := f64(frames.len) / f64(fps)
+    dur_sec := f64(frame_count) / f64(fps)
     $aud_in := ""
     if plan.map_audio_input >= 0 && plan.map_audio_input < plan.inputs.len {
         mai := plan.map_audio_input
@@ -3074,7 +3480,7 @@ pub fn encode_rgba_frames_to_video_p4(plan $&FfPlan, frames &[][]u8, dw_in int, 
         if plan.max_file_size_bytes > 0 {
             _ := enforce_fs_cap_if_exceeded(out + "", plan.max_file_size_bytes, plan) >>>
         }
-        compat_log(plan, "xum --ffmpeg [dyn_expr/" + vname + "+af]: " + strconv.itoa(frames.len) + "f " +
+        compat_log(plan, "xum --ffmpeg [dyn_expr/" + vname + "+af]: " + strconv.itoa(frame_count) + "f " +
                          strconv.itoa(dw) + "x" + strconv.itoa(dh) + " -> " + out)
         << 0
     }
@@ -3082,7 +3488,7 @@ pub fn encode_rgba_frames_to_video_p4(plan $&FfPlan, frames &[][]u8, dw_in int, 
     if plan.max_file_size_bytes > 0 {
         _ := enforce_fs_cap_if_exceeded(out + "", plan.max_file_size_bytes, plan) >>>
     }
-    compat_log(plan, "xum --ffmpeg [dyn_expr/" + vname + "]: " + strconv.itoa(frames.len) + "f " +
+    compat_log(plan, "xum --ffmpeg [dyn_expr/" + vname + "]: " + strconv.itoa(frame_count) + "f " +
                      strconv.itoa(dw) + "x" + strconv.itoa(dh) + " (" + strconv.itoa(wb) + " B) -> " + out)
     << 0
 }

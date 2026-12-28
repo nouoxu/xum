@@ -712,7 +712,7 @@ pub fn open_apple_pipe(cfg PipeConfig, uni FilterUniforms, extradata &[]u8, msl 
 
 pub fn (p &ApplePipe) set_overlay_rgba(rgba &[]u8, w int, h int) int {
     if !p.active { >> errors.new("hw/apple: pipeline is closed") }
-    if rgba.len < w * h * 4 { >> errors.new("hw/apple: overlay buffer too small") }
+    if w <= 0 || h <= 0 || rgba.len < w * h * 4 { >> errors.new("hw/apple: overlay buffer too small") }
     $rc := 0
     unsafe { rc = c_set_overlay(sym(SYM_SET_OVERLAY), p.handle, ffi.bytes_ptr(rgba), w, h) }
     if rc != 0 { >> errors.new("hw/apple: failed to upload GPU overlay texture") }
@@ -1408,7 +1408,7 @@ pub fn open_img_encoder(dst_codec int, dst_w int, dst_h int, timescale int,
 
 pub fn (e &ImgEncoder) set_slot_rgba(slot int, rgba &[]u8, w int, hgt int) int {
     if !e.active { >> errors.new("hw/apple: img encoder closed") }
-    if rgba.len < w * hgt * 4 { >> errors.new("hw/apple: RGBA buffer too small") }
+    if w <= 0 || hgt <= 0 || rgba.len < w * hgt * 4 { >> errors.new("hw/apple: RGBA buffer too small") }
     $rc := 0
     unsafe { rc = c_imgenc_set_slot(sym(SYM_IMGENC_SET_SLOT), e.handle, slot, ffi.bytes_ptr(rgba), w, hgt) }
     if rc != 0 { >> errors.new("hw/apple: img encoder upload failed") }
@@ -1979,8 +1979,10 @@ pub fn (e &AppleLiveEncoder) pop_packet() AppleLivePacket {
     }
     if n <= 0 { << empty }
     $out := []u8{}
-    out.reserve(n)
-    for i in 0:n { out.push(buf[i]) }
+    out.resize_zero(n)
+    unsafe {
+        ffi.memcpy(ffi.bytes_mut_ptr($&out), ffi.bytes_ptr(&buf), n)
+    }
     << AppleLivePacket{
         valid: true,
         pts_ms: meta[0],

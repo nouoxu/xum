@@ -1885,13 +1885,23 @@ int64_t xum_vpipe_extra_copy(void *h, uint8_t *dst, int64_t cap) {
 
 int64_t xum_vpipe_sample_count(void *h) {
     XumVisionPipe *vp = (XumVisionPipe *)h;
-    return vp ? vp->sample_count : 0;
+    if (!vp) return 0;
+    pthread_mutex_lock(&vp->out_lock);
+    int64_t cnt = vp->sample_count;
+    pthread_mutex_unlock(&vp->out_lock);
+    return cnt;
 }
 
 int64_t xum_vpipe_sample_field(void *h, int64_t idx, int64_t field) {
     XumVisionPipe *vp = (XumVisionPipe *)h;
-    if (!vp || idx < 0 || idx >= vp->sample_count) return 0;
+    if (!vp) return 0;
+    pthread_mutex_lock(&vp->out_lock);
+    if (idx < 0 || idx >= vp->sample_count) {
+        pthread_mutex_unlock(&vp->out_lock);
+        return 0;
+    }
     XumEncodedSample s = vp->samples[idx];
+    pthread_mutex_unlock(&vp->out_lock);
     if (field == 0) return s.offset;
     if (field == 1) return s.size;
     if (field == 2) return s.pts;

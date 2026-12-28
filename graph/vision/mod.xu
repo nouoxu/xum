@@ -608,6 +608,11 @@ fn map_single_tess_lang(tok &string) string {
     if t == "ar" || t == "ara" { << "ara" }
     if t == "pt" || t == "pt-br" || t == "pt-pt" || t == "por" { << "por" }
     if t == "it" || t == "it-it" || t == "ita" { << "ita" }
+    for ci in 0:t.len {
+        b := t[ci] & 255
+        ok := (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95
+        if !ok { << "" }
+    }
     << t
 }
 
@@ -633,7 +638,9 @@ fn map_tess_langs(langs string) string {
 }
 
 fn exec_tesseract_stdout(tess_bin string, png_path string, tess_lang string) string {
-    cmd := exec.command(tess_bin + "", png_path + "", "stdout", "-l", tess_lang + "")
+    $safe_png := png_path + ""
+    if strings.has_prefix(&safe_png, "-") { safe_png = "./" + safe_png }
+    cmd := exec.command(tess_bin + "", safe_png, "stdout", "-l", tess_lang + "")
     << cmd.output() >>>
 }
 
@@ -793,7 +800,7 @@ fn run_ocr_tesseract_video(opts &OcrOptions, t0 int) OcrReport {
         >> errors.new(err.msg())
     }
 
-    tmp_png := platform.join_path(platform.temp_dir(), "xum_ocr_" + strconv.itoa(os.getpid()) + ".png")
+    tmp_png := platform.unique_temp_path(platform.temp_dir(), "xum_ocr", ".png")
     $rgb := []u8{}
     $dec_pts := 0
     $entries := []OcrEntry{}

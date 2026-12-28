@@ -11,6 +11,7 @@
 rational #"github.com/xulang-org/xum/core/rational"
 color #"github.com/xulang-org/xum/core/color"
 media #"github.com/xulang-org/xum/core/media"
+platform #"github.com/xulang-org/xum/core/platform"
 detect #"github.com/xulang-org/xum/format/detect"
 mp4 #"github.com/xulang-org/xum/format/mp4"
 hw #"github.com/xulang-org/xum/codec/hw"
@@ -809,7 +810,7 @@ pub fn run_timeline(opts &TimelineOptions) TimelineReport {
         }
     }
 
-    adat_path := opts.output_path + ".xum_tla_" + strconv.itoa(os.getpid()) + ".tmp"
+    adat_path := platform.unique_temp_path(platform.dir_of(&opts.output_path), ".xum_tla", ".tmp")
     $ac := strings.to_lower(&opts.acodec)
     if ac.len == 0 { ac = "aac" }
     aenc := audio_enc.encode_pcm_audio(&master_pcm, sr_a, 2, adat_path + "", ac, 160, opts.loudnorm_lufs, 2) >>> (err) {

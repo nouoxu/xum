@@ -19,6 +19,7 @@ mp4 #"github.com/xulang-org/xum/format/mp4"
 cmaf #"github.com/xulang-org/xum/format/cmaf"
 hls #"github.com/xulang-org/xum/protocol/hls"
 live #"github.com/xulang-org/xum/protocol/live"
+platform #"github.com/xulang-org/xum/core/platform"
 
 // 100% Pure-Xu RTMP 1.0 + Enhanced RTMP (H.264 AVC, Enhanced HEVC `hvc1`, AAC) Live Streaming Engine:
 //   - `push_file_rtmp` (`xum push <file> rtmp://host[:port]/app/stream [--realtime]`):
@@ -156,6 +157,7 @@ struct RtmpConn {
     rx []u8
     rx_pos int
     bytes_rx int
+    last_ack_rx int
     bytes_tx int
     rx_chunk_sz int
     tx_chunk_sz int
@@ -170,6 +172,7 @@ fn new_rtmp_conn(fd int) RtmpConn {
         rx: []u8{},
         rx_pos: 0,
         bytes_rx: 0,
+        last_ack_rx: 0,
         bytes_tx: 0,
         rx_chunk_sz: 128,
         tx_chunk_sz: 128
@@ -186,6 +189,7 @@ fn new_tls_rtmp_conn(tc tls.Conn) RtmpConn {
         rx: []u8{},
         rx_pos: 0,
         bytes_rx: 0,
+        last_ack_rx: 0,
         bytes_tx: 0,
         rx_chunk_sz: 128,
         tx_chunk_sz: 128
@@ -646,6 +650,9 @@ fn (d $&RtmpDemux) read_message(c $&RtmpConn) RtmpMsg {
             d.states[si].buf = []u8{}
         } else {
             // fmt == 3: continuation or repeated header
+            if d.states[si].msg_len <= 0 {
+                >> errors.new("rtmp: invalid zero-length fmt=3 chunk")
+            }
             if d.states[si].used_ext {
                 ex := c.read_exact(4) >>>
                 if d.states[si].buf.len == 0 {
@@ -975,6 +982,7 @@ fn sample_cts_ms(s &media.StreamInfo, idx int) int {
 }
 
 pub fn push_file_rtmp(input_path string, url_str string, realtime bool) RtmpPushReport {
+    live.ignore_sigpipe()
     t0 := now_ns()
     u := parse_rtmp_url(url_str + "") >>>
 
@@ -1170,6 +1178,10 @@ pub fn push_file_rtmp(input_path string, url_str string, realtime bool) RtmpPush
             cts_ms := sample_cts_ms(vs, vi)
             if realtime {
                 target_ns := t_stream0 + dts_ms * 1000000
+                rem_ns := target_ns - now_ns()
+                if rem_ns > 1500000 {
+                    time.sleep(rem_ns - 500000)
+                }
                 while now_ns() < target_ns { }
             }
             ent := vs.samples[vi]
@@ -1627,6 +1639,7 @@ pub fn (c $&RtmpPullClient) close() {
 }
 
 pub fn pull_rtmp_to_mp4(url_str string, out_mp4 string, max_dur_sec f64, timeout_ms int) RtmpPullReport {
+    live.ignore_sigpipe()
     t0 := now_ns()
     $cli := open_rtmp_pull(url_str + "", timeout_ms) >>>
     $rec := live.new_fmp4_recorder(out_mp4 + "")
@@ -1669,15 +1682,7 @@ pub fn pull_rtmp_to_mp4(url_str string, out_mp4 string, max_dur_sec f64, timeout
 // ==================== RTMP Live Ingest Server (`xum serve --rtmp`) ====================
 
 fn sanitize_key(k &string) string {
-    $out := ""
-    for i in 0:k.len {
-        c := k[i] & 255
-        if (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c == 45 {
-            out = out + string_from_byte(c)
-        }
-    }
-    if out.len == 0 { << "live" }
-    << out
+    << live.sanitize_stream_key(k)
 }
 
 fn write_u8_to_file(f $&os.File, data &[]u8, start int) int {
@@ -1746,7 +1751,15 @@ fn serve_rtmp_play_subscriber(conn $&RtmpConn, stream_key string, opts &RtmpServ
         time.sleep(50 * 1000000)
     }
 
-    sub := opts.hub.subscribe(stream_key + "", 128)
+    sub := opts.hub.try_subscribe_viewer(stream_key + "", 128)
+    if sub.id < 0 {
+        _ := send_on_status(conn, "error", "NetStream.Play.Failed", "Viewer limit reached", 1) >>> (e) {
+            _ := e.msg()
+            << -1
+        }
+        << -1
+    }
+    sub_id := sub.id
     $sent := 0
     while true {
         pkt := sub.recv()
@@ -1794,6 +1807,184 @@ fn mkdir_quiet_rtmp(p string) {
     }
 }
 
+fn rtmp_reply_connect(conn $&RtmpConn, txid f64) bool {
+    _ := send_win_ack(conn, 2500000) >>> (e) { << false }
+    _ := send_peer_bw(conn, 2500000) >>> (e) { << false }
+    _ := send_stream_begin(conn, 0) >>> (e) { << false }
+    _ := send_set_chunk_size(conn, 65536) >>> (e) { << false }
+    $res := []u8{}
+    amf_push_str($&res, "_result")
+    amf_push_number($&res, txid)
+    amf_push_obj_start($&res)
+    amf_push_key($&res, "fmsVer") amf_push_str($&res, "xum/0.7")
+    amf_push_key($&res, "capabilities") amf_push_number($&res, 31.0)
+    amf_push_obj_end($&res)
+    amf_push_obj_start($&res)
+    amf_push_key($&res, "level") amf_push_str($&res, "status")
+    amf_push_key($&res, "code") amf_push_str($&res, "NetConnection.Connect.Success")
+    amf_push_key($&res, "description") amf_push_str($&res, "Connection succeeded.")
+    amf_push_key($&res, "objectEncoding") amf_push_number($&res, 0.0)
+    amf_push_obj_end($&res)
+    _ := write_rtmp_message(conn, 3, 0, 20, 0, &res) >>> (e) { << false }
+    << true
+}
+
+fn rtmp_start_publish_meta(opts &RtmpServerOptions, stream_key &string, do_rec bool,
+                            sess_id $&int, hls_dir_out $&string, hls_pl $&string,
+                            rec_path $&string) {
+    safe_key := sanitize_key(stream_key)
+    if opts.has_hub {
+        *sess_id = opts.hub.publish_start_session(*stream_key + "")
+    }
+    if opts.webhook_publish.len > 0 {
+        xu rtmp_fire_webhook(opts.webhook_publish + "", "publish", *stream_key + "")
+    }
+    if opts.write_hls {
+        hls_dir := opts.out_dir + "/" + safe_key + "_hls"
+        mkdir_quiet_rtmp(hls_dir + "")
+        *hls_dir_out = hls_dir + ""
+        *hls_pl = hls_dir + "/live.m3u8"
+    }
+    if do_rec {
+        if opts.record_path.len > 0 && opts.record_path != "auto" {
+            *rec_path = opts.record_path + ""
+        } else {
+            *rec_path = opts.out_dir + "/" + safe_key + ".mp4"
+        }
+    }
+}
+
+fn rtmp_send_ack_if_due(conn $&RtmpConn) bool {
+    if conn.bytes_rx - conn.last_ack_rx < 1250000 { << true }
+    conn.last_ack_rx = conn.bytes_rx
+    seq_ack := conn.bytes_rx & 0xFFFFFFFF
+    $ack_pl := []u8{}
+    ack_pl.push(u8((seq_ack >> 24) & 255))
+    ack_pl.push(u8((seq_ack >> 16) & 255))
+    ack_pl.push(u8((seq_ack >> 8) & 255))
+    ack_pl.push(u8(seq_ack & 255))
+    _ := write_rtmp_message(conn, 2, 0, 3, 0, &ack_pl) >>> (e) {
+        _ := e.msg()
+        << false
+    }
+    << true
+}
+
+fn rtmp_handle_media_msg(msg &RtmpMsg, opts &RtmpServerOptions, stream_key &string,
+                         meta_w int, meta_h int, do_rec bool,
+                         hls_w $&live.LiveRollingHls, fmp4_rec $&live.LiveFmp4Recorder,
+                         v_codec $&int, a_codec $&int, v_frames $&int, a_frames $&int) {
+    pkt := live.flv_payload_to_packet(msg.msg_type, msg.timestamp, &msg.payload)
+    if pkt.kind != live.PKT_VIDEO && pkt.kind != live.PKT_AUDIO { << }
+    if pkt.kind == live.PKT_VIDEO {
+        if pkt.codec != live.CODEC_UNKNOWN { *v_codec = pkt.codec }
+        if !pkt.is_seq_header { *v_frames += 1 }
+    } else {
+        if pkt.codec != live.CODEC_UNKNOWN { *a_codec = pkt.codec }
+        if !pkt.is_seq_header { *a_frames += 1 }
+    }
+    if opts.has_hub {
+        opts.hub.publish_packet(*stream_key + "", &pkt)
+    }
+    if opts.write_hls {
+        if meta_w > 0 && !hls_w.init_written {
+            hls_w.width = meta_w
+            hls_w.height = meta_h
+        }
+        if opts.has_hub && pkt.kind == live.PKT_VIDEO && pkt.is_key {
+            hls_w.set_daterange_tags(&opts.hub.get_daterange_tags(*stream_key + ""))
+        }
+        hls_res := hls_w.feed_packet(&pkt)
+        if hls_res > 0 && opts.has_hub {
+            opts.hub.notify_llhls(*stream_key + "", hls_w.current_msn(), hls_w.current_part_idx())
+        }
+    }
+    if do_rec {
+        if meta_w > 0 && !fmp4_rec.init_written {
+            fmp4_rec.width = meta_w
+            fmp4_rec.height = meta_h
+        }
+        _ := fmp4_rec.feed_packet(&pkt)
+    }
+}
+
+fn rtmp_handle_amf_cmd_msg(conn $&RtmpConn, opts &RtmpServerOptions, msg &RtmpMsg,
+                          app_name $&string, stream_key $&string, is_player $&bool) int {
+    pl := &msg.payload
+    $start := 0
+    if msg.msg_type == 17 && pl.len > 0 { start = 1 }
+    $sub := []u8{}
+    for k in start:pl.len { sub.push(pl[k]) }
+    $ar := new_amf_reader(&sub)
+    cmd := ar.read_string()
+    txid := ar.read_number()
+
+    if cmd == "connect" {
+        kvs := ar.read_object_kvs()
+        for k in 0:kvs.len {
+            if kvs[k].key == "app" && kvs[k].str_val.len > 0 { *app_name = kvs[k].str_val + "" }
+        }
+        if !rtmp_reply_connect(conn, txid) { << 1 }
+    } else if cmd == "releaseStream" || cmd == "FCPublish" || cmd == "FCSubscribe" || cmd == "_checkbw" || cmd == "getStreamLength" {
+        if txid > 0.0 {
+            $res := []u8{}
+            amf_push_str($&res, "_result")
+            amf_push_number($&res, txid)
+            amf_push_null($&res)
+            amf_push_null($&res)
+            _ := write_rtmp_message(conn, 3, 0, 20, 0, &res) >>> (e) { << 1 }
+        }
+    } else if cmd == "createStream" {
+        $res := []u8{}
+        amf_push_str($&res, "_result")
+        amf_push_number($&res, txid)
+        amf_push_null($&res)
+        amf_push_number($&res, 1.0)
+        _ := write_rtmp_message(conn, 3, 0, 20, 0, &res) >>> (e) { << 1 }
+    } else if cmd == "publish" {
+        ar.skip_value()
+        sk := ar.read_string()
+        if !rtmp_auth_ok_action(opts, "publish", &sk) {
+            _ := send_on_status(conn, "error", "NetStream.Publish.BadName", "Unauthorized stream token", 1) >>> (e) {
+                _ := e.msg()
+                >> errors.new("rtmp server: unauthorized publish token")
+            }
+            >> errors.new("rtmp server: unauthorized publish token")
+        }
+        if sk.len > 0 { *stream_key = strip_query_str(&sk) }
+        << 2
+    } else if cmd == "play" {
+        ar.skip_value()
+        sk := ar.read_string()
+        if !rtmp_auth_ok_action(opts, "play", &sk) || (opts.has_hub && !opts.hub.check_access_policy("", "")) {
+            _ := send_on_status(conn, "error", "NetStream.Play.Failed", "Unauthorized stream token", 1) >>> (e) {
+                _ := e.msg()
+                << 1
+            }
+            *is_player = true
+            << 1
+        }
+        if sk.len > 0 { *stream_key = strip_query_str(&sk) }
+        *is_player = true
+        _ := serve_rtmp_play_subscriber(conn, *stream_key + "", opts)
+        << 1
+    } else if cmd == "deleteStream" || cmd == "FCUnpublish" {
+        << 1
+    }
+    << 0
+}
+
+fn rtmp_parse_meta_dims(payload &[]u8, meta_w $&int, meta_h $&int) {
+    $ar := new_amf_reader(payload)
+    s0_m := ar.read_string()
+    if s0_m == "@setDataFrame" { _ := ar.read_string() }
+    kvs := ar.read_object_kvs()
+    for k in 0:kvs.len {
+        if kvs[k].key == "width" && kvs[k].is_num { *meta_w = int(kvs[k].num_val) }
+        else if kvs[k].key == "height" && kvs[k].is_num { *meta_h = int(kvs[k].num_val) }
+    }
+}
+
 fn handle_rtmp_conn(conn $&RtmpConn, opts &RtmpServerOptions) RtmpIngestReport {
     t0 := now_ns()
     $demux := new_rtmp_demux()
@@ -1827,7 +2018,7 @@ fn handle_rtmp_conn(conn $&RtmpConn, opts &RtmpServerOptions) RtmpIngestReport {
     $hls_w := live.new_rolling_hls(opts.out_dir + "/stream_hls", opts.hls_window, opts.delete_segments, opts.omit_endlist)
     $hls_pl := ""
     $rec_path := ""
-    $do_rec := opts.record_path.len > 0 || (!opts.write_hls && !opts.has_hub)
+    do_rec := opts.record_path.len > 0 || (!opts.write_hls && !opts.has_hub)
     $fmp4_rec := live.new_fmp4_recorder(opts.out_dir + "/stream.mp4")
 
     while true {
@@ -1835,178 +2026,42 @@ fn handle_rtmp_conn(conn $&RtmpConn, opts &RtmpServerOptions) RtmpIngestReport {
             _ := err.msg()
             <-
         }
+        if !rtmp_send_ack_if_due(conn) { <- }
 
         if msg.msg_type == 20 || msg.msg_type == 17 {
-            $pl := &msg.payload
-            $start := 0
-            if msg.msg_type == 17 && pl.len > 0 { start = 1 }
-            $sub := []u8{}
-            for k in start:pl.len { sub.push(pl[k]) }
-            $ar := new_amf_reader(&sub)
-            cmd := ar.read_string()
-            txid := ar.read_number()
-
-            if cmd == "connect" {
-                kvs := ar.read_object_kvs()
-                for k in 0:kvs.len {
-                    if kvs[k].key == "app" && kvs[k].str_val.len > 0 { app_name = kvs[k].str_val + "" }
-                }
-                _ := send_win_ack(conn, 2500000) >>> (e) { <- }
-                _ := send_peer_bw(conn, 2500000) >>> (e) { <- }
-                _ := send_stream_begin(conn, 0) >>> (e) { <- }
-                _ := send_set_chunk_size(conn, 65536) >>> (e) { <- }
-
-                $res := []u8{}
-                amf_push_str($&res, "_result")
-                amf_push_number($&res, txid)
-                amf_push_obj_start($&res)
-                amf_push_key($&res, "fmsVer") amf_push_str($&res, "xum/0.7")
-                amf_push_key($&res, "capabilities") amf_push_number($&res, 31.0)
-                amf_push_obj_end($&res)
-                amf_push_obj_start($&res)
-                amf_push_key($&res, "level") amf_push_str($&res, "status")
-                amf_push_key($&res, "code") amf_push_str($&res, "NetConnection.Connect.Success")
-                amf_push_key($&res, "description") amf_push_str($&res, "Connection succeeded.")
-                amf_push_key($&res, "objectEncoding") amf_push_number($&res, 0.0)
-                amf_push_obj_end($&res)
-                _ := write_rtmp_message(conn, 3, 0, 20, 0, &res) >>> (e) { <- }
-            } else if cmd == "releaseStream" || cmd == "FCPublish" || cmd == "FCSubscribe" || cmd == "_checkbw" || cmd == "getStreamLength" {
-                if txid > 0.0 {
-                    $res := []u8{}
-                    amf_push_str($&res, "_result")
-                    amf_push_number($&res, txid)
-                    amf_push_null($&res)
-                    amf_push_null($&res)
-                    _ := write_rtmp_message(conn, 3, 0, 20, 0, &res) >>> (e) { <- }
-                }
-            } else if cmd == "createStream" {
-                $res := []u8{}
-                amf_push_str($&res, "_result")
-                amf_push_number($&res, txid)
-                amf_push_null($&res)
-                amf_push_number($&res, 1.0)
-                _ := write_rtmp_message(conn, 3, 0, 20, 0, &res) >>> (e) { <- }
-            } else if cmd == "publish" {
-                ar.skip_value()
-                sk := ar.read_string()
-                if !rtmp_auth_ok_action(opts, "publish", &sk) {
-                    _ := send_on_status(conn, "error", "NetStream.Publish.BadName", "Unauthorized stream token", 1) >>> (e) {
-                        _ := e.msg()
-                        >> errors.new("rtmp server: unauthorized publish token")
-                    }
-                    >> errors.new("rtmp server: unauthorized publish token")
-                }
-                if sk.len > 0 { stream_key = strip_query_str(&sk) }
+            act := rtmp_handle_amf_cmd_msg(conn, opts, &msg, $&app_name, $&stream_key, $&is_player) >>>
+            if act == 1 { <- }
+            if act == 2 {
                 pub_started = true
-                safe_key := sanitize_key(&stream_key)
-                if opts.has_hub {
-                    sess_id = opts.hub.publish_start_session(stream_key + "")
-                }
-                if opts.webhook_publish.len > 0 {
-                    xu rtmp_fire_webhook(opts.webhook_publish + "", "publish", stream_key + "")
-                }
-                if opts.write_hls {
-                    hls_dir := opts.out_dir + "/" + safe_key + "_hls"
-                    mkdir_quiet_rtmp(hls_dir + "")
-                    hls_w = make_server_hls_writer(hls_dir + "", opts)
-                    hls_pl = hls_dir + "/live.m3u8"
-                }
-                if do_rec {
-                    if opts.record_path.len > 0 && opts.record_path != "auto" {
-                        rec_path = opts.record_path + ""
-                    } else {
-                        rec_path = opts.out_dir + "/" + safe_key + ".mp4"
-                    }
+                $hls_dir_tmp := ""
+                rtmp_start_publish_meta(opts, &stream_key, do_rec, $&sess_id, $&hls_dir_tmp, $&hls_pl, $&rec_path)
+                if opts.write_hls && hls_dir_tmp.len > 0 { hls_w = make_server_hls_writer(hls_dir_tmp + "", opts) }
+                if do_rec && rec_path.len > 0 {
                     fmp4_rec = live.new_fmp4_recorder(rec_path + "")
                     if opts.record_segment_sec > 0 { fmp4_rec.set_segment_sec(opts.record_segment_sec) }
                 }
                 _ := send_stream_begin(conn, 1) >>> (e) { <- }
                 _ := send_on_status(conn, "status", "NetStream.Publish.Start", "Start publishing", 1) >>> (e) { <- }
-            } else if cmd == "play" {
-                ar.skip_value()
-                sk := ar.read_string()
-                if !rtmp_auth_ok_action(opts, "play", &sk) {
-                    _ := send_on_status(conn, "error", "NetStream.Play.Failed", "Unauthorized stream token", 1) >>> (e) {
-                        _ := e.msg()
-                        <-
-                    }
-                    is_player = true
-                    <-
-                }
-                if sk.len > 0 { stream_key = strip_query_str(&sk) }
-                is_player = true
-                _ := serve_rtmp_play_subscriber(conn, stream_key + "", opts)
-                <-
-            } else if cmd == "deleteStream" || cmd == "FCUnpublish" {
-                <-
             }
         } else if msg.msg_type == 18 {
-            $ar := new_amf_reader(&msg.payload)
-            s0_m := ar.read_string()
-            if s0_m == "@setDataFrame" { _ := ar.read_string() }
-            kvs := ar.read_object_kvs()
-            for k in 0:kvs.len {
-                if kvs[k].key == "width" && kvs[k].is_num { meta_w = int(kvs[k].num_val) }
-                else if kvs[k].key == "height" && kvs[k].is_num { meta_h = int(kvs[k].num_val) }
-            }
+            rtmp_parse_meta_dims(&msg.payload, $&meta_w, $&meta_h)
         } else if msg.msg_type == 9 || msg.msg_type == 8 {
             if !pub_started {
                 if !rtmp_auth_ok_action(opts, "publish", &stream_key) {
                     >> errors.new("rtmp server: unauthorized media publish before publish command")
                 }
                 pub_started = true
-                safe_key := sanitize_key(&stream_key)
-                if opts.has_hub { sess_id = opts.hub.publish_start_session(stream_key + "") }
-                if opts.webhook_publish.len > 0 {
-                    xu rtmp_fire_webhook(opts.webhook_publish + "", "publish", stream_key + "")
-                }
-                if opts.write_hls {
-                    hls_dir := opts.out_dir + "/" + safe_key + "_hls"
-                    mkdir_quiet_rtmp(hls_dir + "")
-                    hls_w = make_server_hls_writer(hls_dir + "", opts)
-                    hls_pl = hls_dir + "/live.m3u8"
-                }
-                if do_rec {
-                    if opts.record_path.len > 0 && opts.record_path != "auto" { rec_path = opts.record_path + "" }
-                    else { rec_path = opts.out_dir + "/" + safe_key + ".mp4" }
+                $hls_dir_tmp := ""
+                rtmp_start_publish_meta(opts, &stream_key, do_rec, $&sess_id, $&hls_dir_tmp, $&hls_pl, $&rec_path)
+                if opts.write_hls && hls_dir_tmp.len > 0 { hls_w = make_server_hls_writer(hls_dir_tmp + "", opts) }
+                if do_rec && rec_path.len > 0 {
                     fmp4_rec = live.new_fmp4_recorder(rec_path + "")
                     if opts.record_segment_sec > 0 { fmp4_rec.set_segment_sec(opts.record_segment_sec) }
                 }
             }
             if opts.has_hub && sess_id > 0 && opts.hub.is_kicked(stream_key + "", sess_id) { <- }
-            pkt := live.flv_payload_to_packet(msg.msg_type, msg.timestamp, &msg.payload)
-            if pkt.kind == live.PKT_VIDEO || pkt.kind == live.PKT_AUDIO {
-                if pkt.kind == live.PKT_VIDEO {
-                    if pkt.codec != live.CODEC_UNKNOWN { v_codec = pkt.codec }
-                    if !pkt.is_seq_header { v_frames += 1 }
-                } else {
-                    if pkt.codec != live.CODEC_UNKNOWN { a_codec = pkt.codec }
-                    if !pkt.is_seq_header { a_frames += 1 }
-                }
-                if opts.has_hub {
-                    opts.hub.publish_packet(stream_key + "", &pkt)
-                }
-                if opts.write_hls {
-                    if meta_w > 0 && !hls_w.init_written {
-                        hls_w.width = meta_w
-                        hls_w.height = meta_h
-                    }
-                    if opts.has_hub && pkt.kind == live.PKT_VIDEO && pkt.is_key {
-                        hls_w.set_daterange_tags(&opts.hub.get_daterange_tags(stream_key + ""))
-                    }
-                    hls_res := hls_w.feed_packet(&pkt)
-                    if hls_res > 0 && opts.has_hub {
-                        opts.hub.notify_llhls(stream_key + "", hls_w.current_msn(), hls_w.current_part_idx())
-                    }
-                }
-                if do_rec {
-                    if meta_w > 0 && !fmp4_rec.init_written {
-                        fmp4_rec.width = meta_w
-                        fmp4_rec.height = meta_h
-                    }
-                    _ := fmp4_rec.feed_packet(&pkt)
-                }
-            }
+            rtmp_handle_media_msg(&msg, opts, &stream_key, meta_w, meta_h, do_rec,
+                                  $&hls_w, $&fmp4_rec, $&v_codec, $&a_codec, $&v_frames, $&a_frames)
         }
     }
 
@@ -2107,6 +2162,7 @@ fn rtmp_session_worker_tracked(client_fd int, opts RtmpServerOptions, done chan 
 }
 
 pub fn serve_rtmp(opts &RtmpServerOptions) []RtmpIngestReport {
+    platform.mark_daemon_scheduler_active()
     live.ignore_sigpipe()
     lfd := net.listen(opts.listen_addr + "") >>>
     println("xum serve --rtmp: listening on rtmp://" + opts.listen_addr + "/<app>/<stream> (Concurrent Live RTMP 1.0 + Enhanced HEVC/AV1)")
@@ -2135,13 +2191,18 @@ pub fn serve_rtmp(opts &RtmpServerOptions) []RtmpIngestReport {
         eff.has_hub = true
     }
     track_done := eff.max_sessions > 0
-    done_ch := chan RtmpIngestReport{cap: 64}
+    $cap_n := 64
+    if eff.max_sessions > cap_n { cap_n = eff.max_sessions }
+    done_ch := chan RtmpIngestReport{cap: cap_n}
     $accepted := 0
     while true {
         if eff.max_sessions > 0 && accepted >= eff.max_sessions { <- }
         cfd := net.accept(lfd) >>> (err) {
-            close_fd_quiet(lfd)
-            >> errors.new("rtmp server accept failed: " + err.msg())
+            em := err.msg()
+            if strings.contains(&em, "closed") || strings.contains(&em, "invalid") { <- }
+            if eff.verbose { eprintln("rtmp accept warn: " + em) }
+            time.sleep(10 * 1000000)
+            ->
         }
         _ := os.set_sock_timeout(cfd, 30000000000) >>> (e) {
             _ := e.msg()
@@ -2200,6 +2261,7 @@ fn rtmps_session_worker_tracked(tc tls.Conn, opts RtmpServerOptions, done chan R
 }
 
 pub fn serve_rtmps(opts &RtmpServerOptions) []RtmpIngestReport {
+    platform.mark_daemon_scheduler_active()
     if opts.tls_cert_path.len == 0 || opts.tls_key_path.len == 0 {
         >> errors.new("rtmps: tls_cert_path and tls_key_path are required")
     }
@@ -2221,7 +2283,9 @@ pub fn serve_rtmps(opts &RtmpServerOptions) []RtmpIngestReport {
         eff.has_hub = true
     }
     track_done := eff.max_sessions > 0
-    done_ch := chan RtmpIngestReport{cap: 64}
+    $cap_n := 64
+    if eff.max_sessions > cap_n { cap_n = eff.max_sessions }
+    done_ch := chan RtmpIngestReport{cap: cap_n}
     $accepted := 0
     while true {
         if eff.max_sessions > 0 && accepted >= eff.max_sessions { <- }

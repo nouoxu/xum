@@ -1,27 +1,38 @@
 #!/usr/bin/env python3
 """Build xum native bridges for macOS, Linux, and Windows (native + cross-compile).
 
+Features:
+  - Parallel per-TU `.o` compilation via ThreadPoolExecutor
+  - Content-hash incremental `.o` and link-stamp cache under `native/.cache/`
+  - Shared-TU deduplication (e.g. `xum_apple_shared.m` compiled once)
+  - Symbol visibility stripping & dead-code elimination flags
+
 Usage:
   python3 native/build.py [--target host|macos|linux|windows] [--out-dir <dir>]
 
 Targets:
-  macos   -> libxum_apple_media.dylib, libxum_av1_plugin.dylib (optional),
-             libxum_audio_bridge.dylib, libxum_portable_media.dylib,
-             libxum_onnx_bridge.dylib
+  macos   -> libxum_apple_media.dylib, libxum_apple_ai.dylib,
+             libxum_av1_plugin.dylib (optional), libxum_audio_bridge.dylib,
+             libxum_portable_media.dylib, libxum_onnx_bridge.dylib
   linux   -> libxum_portable_media.so, libxum_onnx_bridge.so,
              libxum_audio_bridge.so, libxum_av1_plugin.so (optional)
   windows -> xum_portable_media.dll, xum_onnx_bridge.dll,
              xum_audio_bridge.dll, xum_av1_plugin.dll (optional)
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import hashlib
+import json
 import os
 from pathlib import Path
+import platform
 import shutil
 import subprocess
 import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
+CACHE_ROOT = HERE / ".cache"
 
 APPLE_MEDIA_SRCS = [
     HERE / "videotoolbox" / "xum_apple_media.m",
@@ -79,6 +90,9 @@ AI_DIR = HERE / "ai"
 ONNX_SRC = AI_DIR / "xum_onnx_bridge.c"
 
 WARN_FLAGS = ["-O3", "-Wall", "-Wextra", "-Wno-unused-parameter"]
+MAC_LINK_OPT_FLAGS = ["-Wl,-exported_symbol,_xum_*", "-Wl,-dead_strip", "-Wl,-x"]
+GNU_SECTION_FLAGS = ["-ffunction-sections", "-fdata-sections"]
+GNU_LINK_GC_FLAGS = ["-Wl,--gc-sections", "-Wl,-s"]
 
 
 def require_file(path: Path, label: str):
@@ -90,21 +104,140 @@ def run_cmd(cmd, cwd=None):
     subprocess.run(cmd, check=True, cwd=cwd)
 
 
-def atomic_build(out_path: Path, compile_fn, codesign_macos: bool = False):
-    """Compile into a same-filesystem .tmp staging directory, optionally codesign, and atomically replace."""
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def compute_headers_digest() -> str:
+    h = hashlib.sha256()
+    hdrs = sorted(HERE.rglob("*.h"))
+    for p in hdrs:
+        if ".cache" in p.parts:
+            continue
+        rel = p.relative_to(HERE).as_posix()
+        h.update(rel.encode("utf-8"))
+        h.update(b"\0")
+        h.update(p.read_bytes())
+        h.update(b"\0")
+    return h.hexdigest()
+
+
+def compiler_fingerprint(cc: str) -> str:
+    try:
+        out = subprocess.check_output([cc, "--version"], stderr=subprocess.STDOUT, text=True)
+        return sha256_bytes(f"{cc}\n{out}".encode("utf-8", errors="replace"))[:16]
+    except Exception:
+        return sha256_bytes(cc.encode("utf-8"))[:16]
+
+
+def obj_cache_key(cc_fp: str, headers_digest: str, src: Path, cflags) -> str:
+    h = hashlib.sha256()
+    h.update(cc_fp.encode("utf-8"))
+    h.update(b"\0")
+    h.update(headers_digest.encode("utf-8"))
+    h.update(b"\0")
+    h.update(src.resolve().as_posix().encode("utf-8"))
+    h.update(b"\0")
+    h.update("\x1f".join(cflags).encode("utf-8"))
+    h.update(b"\0")
+    h.update(src.read_bytes())
+    return h.hexdigest()[:16]
+
+
+def link_stamp_path(cache_dir: Path, out_path: Path) -> Path:
+    path_tag = sha256_bytes(str(out_path.resolve()).encode("utf-8"))[:8]
+    return cache_dir / f"{out_path.name}.{path_tag}.stamp.json"
+
+
+def stamp_matches(stamp_file: Path, out_path: Path, expected_hash: str) -> bool:
+    if not out_path.is_file() or not stamp_file.is_file():
+        return False
+    try:
+        data = json.loads(stamp_file.read_text(encoding="utf-8"))
+        st = out_path.stat()
+        return (
+            data.get("hash") == expected_hash
+            and data.get("size") == st.st_size
+            and data.get("mtime_ns") == st.st_mtime_ns
+        )
+    except Exception:
+        return False
+
+
+def write_stamp(stamp_file: Path, out_path: Path, link_hash: str):
+    st = out_path.stat()
+    stamp_file.parent.mkdir(parents=True, exist_ok=True)
+    tmp = stamp_file.with_suffix(".tmp")
+    tmp.write_text(
+        json.dumps({"hash": link_hash, "size": st.st_size, "mtime_ns": st.st_mtime_ns}),
+        encoding="utf-8",
+    )
+    tmp.replace(stamp_file)
+
+
+def atomic_link(out_path: Path, link_fn, link_hash: str, cache_dir: Path, codesign_macos: bool = False):
+    """Link into a same-filesystem .tmp staging directory, optionally codesign, atomically replace, and stamp."""
+    sf = link_stamp_path(cache_dir, out_path)
+    if stamp_matches(sf, out_path, link_hash):
+        print(f"Up-to-date {out_path}")
+        return
     out_path.parent.mkdir(parents=True, exist_ok=True)
     stage_dir = Path(tempfile.mkdtemp(prefix=f".{out_path.name}.", suffix=".tmp", dir=str(out_path.parent)))
     staged = stage_dir / out_path.name
     try:
-        compile_fn(staged, stage_dir)
+        link_fn(staged, stage_dir)
         if not staged.is_file():
-            raise RuntimeError(f"Compiler did not produce expected artifact: {staged}")
+            raise RuntimeError(f"Linker did not produce expected artifact: {staged}")
         if codesign_macos:
             run_cmd(["codesign", "--force", "--sign", "-", str(staged)])
         staged.replace(out_path)
+        write_stamp(sf, out_path, link_hash)
     finally:
         shutil.rmtree(stage_dir, ignore_errors=True)
     print(f"Built {out_path}")
+
+
+def compile_objects_parallel(cache_dir: Path, jobs):
+    """Compile unique (cc, cflags, src, obj_path) tasks in parallel with atomic `.o` placement.
+
+    `jobs` is a dict mapping `obj_path` -> (cmd_list, cwd_or_None).
+    """
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    pending = [(obj_path, cmd, cwd) for obj_path, (cmd, cwd) in jobs.items() if not obj_path.is_file()]
+    if not pending:
+        return
+    max_workers = max(1, min(len(pending), os.cpu_count() or 4))
+
+    def _compile_one(item):
+        obj_path, cmd, cwd = item
+        fd, tmp_name = tempfile.mkstemp(prefix=f".{obj_path.stem}.", suffix=".o.tmp", dir=str(obj_path.parent))
+        os.close(fd)
+        tmp_obj = Path(tmp_name)
+        try:
+            real_cmd = [str(tmp_obj) if tok == "__OUT_OBJ__" else tok for tok in cmd]
+            run_cmd(real_cmd, cwd=cwd)
+            if not tmp_obj.is_file():
+                raise RuntimeError(f"Compiler did not produce object file: {tmp_obj}")
+            tmp_obj.replace(obj_path)
+        finally:
+            if tmp_obj.exists():
+                try:
+                    tmp_obj.unlink()
+                except OSError:
+                    pass
+        return obj_path
+
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        futs = [pool.submit(_compile_one, item) for item in pending]
+        first_err = None
+        for fut in as_completed(futs):
+            try:
+                fut.result()
+            except Exception as exc:
+                if first_err is None:
+                    first_err = exc
+        if first_err is not None:
+            raise first_err
 
 
 def has_av1_headers(inc_dirs) -> bool:
@@ -136,6 +269,11 @@ def collect_unique_dirs(candidates):
     return dirs
 
 
+def compute_link_hash(cc_fp: str, link_flags, obj_keys) -> str:
+    payload = cc_fp + "\0" + "\x1f".join(link_flags) + "\0" + "\x1f".join(obj_keys)
+    return sha256_bytes(payload.encode("utf-8"))[:20]
+
+
 # ---------------------------------------------------------------------------
 # macOS target (Apple Silicon / Darwin)
 # ---------------------------------------------------------------------------
@@ -147,129 +285,118 @@ def build_macos(out_dir: Path):
     sdk = subprocess.check_output(["xcrun", "--sdk", "macosx", "--show-sdk-path"], text=True).strip()
     mac_inc_dirs = collect_unique_dirs(["/opt/homebrew/include", "/usr/local/include"])
 
-    # 1. libxum_apple_media.dylib (9 Apple .m modules + 8 media frameworks; no Vision/CoreML)
+    cache_dir = CACHE_ROOT / f"macos-{platform.machine()}"
+    headers_digest = compute_headers_digest()
+    cc_fp = compiler_fingerprint(cc + f"|{sdk}")
+
+    compile_jobs = {}
+
+    def plan_tu(src: Path, cflags):
+        key = obj_cache_key(cc_fp, headers_digest, src, cflags)
+        obj_path = cache_dir / f"{src.stem}.{key}.o"
+        if obj_path not in compile_jobs:
+            compile_jobs[obj_path] = ([cc, *cflags, "-c", str(src), "-o", "__OUT_OBJ__"], None)
+        return obj_path, key
+
+    # Validate sources
     for src in APPLE_MEDIA_SRCS:
         require_file(src, "Apple Metal/VideoToolbox")
-
-    def _build_apple(staged: Path, _stage_dir: Path):
-        cmd = [
-            cc, *WARN_FLAGS, "-dynamiclib", "-fobjc-arc",
-            "-isysroot", sdk,
-            "-install_name", "@rpath/libxum_apple_media.dylib",
-            *[str(s) for s in APPLE_MEDIA_SRCS],
-        ]
-        for fw in APPLE_MEDIA_FRAMEWORKS:
-            cmd += ["-framework", fw]
-        cmd += ["-o", str(staged)]
-        run_cmd(cmd)
-
-    atomic_build(out_dir / "libxum_apple_media.dylib", _build_apple, codesign_macos=True)
-
-    # 1b. libxum_apple_ai.dylib (ANE Vision + CoreML loaded on demand only)
     for src in APPLE_AI_SRCS:
         require_file(src, "Apple ANE Vision/CoreML")
-
-    def _build_apple_ai(staged: Path, _stage_dir: Path):
-        cmd = [
-            cc, *WARN_FLAGS, "-dynamiclib", "-fobjc-arc",
-            "-isysroot", sdk,
-            "-install_name", "@rpath/libxum_apple_ai.dylib",
-            *[str(s) for s in APPLE_AI_SRCS],
-        ]
-        for fw in APPLE_AI_FRAMEWORKS:
-            cmd += ["-framework", fw]
-        cmd += ["-o", str(staged)]
-        run_cmd(cmd)
-
-    atomic_build(out_dir / "libxum_apple_ai.dylib", _build_apple_ai, codesign_macos=True)
-
-    # 2. libxum_av1_plugin.dylib (optional dynamic dlopen SVT-AV1 + dav1d)
-    if AV1_SRC.is_file() and has_av1_headers(mac_inc_dirs):
-        def _build_av1_mac(staged: Path, _stage_dir: Path):
-            cmd = [
-                cc, *WARN_FLAGS, "-dynamiclib",
-                "-isysroot", sdk,
-                "-install_name", "@rpath/libxum_av1_plugin.dylib",
-                "-I", str(PORTABLE_DIR),
-            ]
-            for d in mac_inc_dirs:
-                cmd += ["-I", d]
-            cmd += [str(AV1_SRC), "-lpthread", "-o", str(staged)]
-            run_cmd(cmd)
-
-        atomic_build(out_dir / "libxum_av1_plugin.dylib", _build_av1_mac, codesign_macos=True)
-    else:
-        print("Skipping optional macOS AV1 plugin bridge (svt-av1/dav1d headers not found)")
-
-    # 3. libxum_audio_bridge.dylib (AudioToolbox + SoundAnalysis + dynamic dlopen libopus)
     require_file(AUDIO_SRC, "audio bridge")
     require_file(WHISPER_SRC, "whisper audio bridge")
-
-    def _build_audio_mac(staged: Path, _stage_dir: Path):
-        cmd = [
-            cc, *WARN_FLAGS, "-dynamiclib",
-            "-isysroot", sdk,
-            "-install_name", "@rpath/libxum_audio_bridge.dylib",
-            "-I", str(PORTABLE_DIR),
-        ]
-        for d in mac_inc_dirs:
-            cmd += ["-I", d]
-        srcs = [str(AUDIO_SRC), str(WHISPER_SRC)]
-        extra = []
-        if SOUND_AI_SRC.is_file():
-            srcs.append(str(SOUND_AI_SRC))
-            extra = [
-                "-fobjc-arc",
-                "-framework", "Foundation",
-                "-framework", "AVFoundation",
-                "-framework", "CoreMedia",
-                "-framework", "SoundAnalysis",
-            ]
-        cmd += srcs + extra + ["-framework", "AudioToolbox", "-lpthread", "-o", str(staged)]
-        run_cmd(cmd)
-
-    atomic_build(out_dir / "libxum_audio_bridge.dylib", _build_audio_mac, codesign_macos=True)
-
-    # 4. libxum_portable_media.dylib (cross-platform portable GPU/codec/pixel bridge)
     require_file(PORTABLE_SRC, "portable media bridge")
     require_file(PORTABLE_VIDEO_SRC, "portable video codec bridge")
     require_file(PORTABLE_IMG_SRC, "portable image codec bridge")
     require_file(PORTABLE_CAPTURE_SRC, "portable capture bridge")
-
-    def _build_portable_mac(staged: Path, _stage_dir: Path):
-        cmd = [
-            cc, *WARN_FLAGS, "-dynamiclib",
-            "-isysroot", sdk,
-            "-install_name", "@rpath/libxum_portable_media.dylib",
-            "-I", str(PORTABLE_DIR),
-            str(PORTABLE_SRC),
-            str(PORTABLE_VIDEO_SRC),
-            str(PORTABLE_IMG_SRC),
-            str(PORTABLE_CAPTURE_SRC),
-            "-lpthread", "-lm",
-            "-o", str(staged),
-        ]
-        run_cmd(cmd)
-
-    atomic_build(out_dir / "libxum_portable_media.dylib", _build_portable_mac, codesign_macos=True)
-
-    # 5. libxum_onnx_bridge.dylib (dynamic dlopen ONNX Runtime AI bridge)
     require_file(ONNX_SRC, "ONNX AI bridge")
 
-    def _build_onnx_mac(staged: Path, _stage_dir: Path):
-        cmd = [
-            cc, *WARN_FLAGS, "-dynamiclib",
-            "-isysroot", sdk,
-            "-install_name", "@rpath/libxum_onnx_bridge.dylib",
-            "-I", str(PORTABLE_DIR),
-            "-I", str(AI_DIR),
-            str(ONNX_SRC),
-            "-lpthread", "-lm",
-            "-o", str(staged),
-        ]
-        run_cmd(cmd)
+    # Shared ObjC flags so xum_apple_shared.m compiles ONCE across apple_media & apple_ai
+    objc_flags = [*WARN_FLAGS, "-fobjc-arc", "-isysroot", sdk]
+    media_objs = [plan_tu(s, objc_flags) for s in APPLE_MEDIA_SRCS]
+    ai_objs = [plan_tu(s, objc_flags) for s in APPLE_AI_SRCS]
 
-    atomic_build(out_dir / "libxum_onnx_bridge.dylib", _build_onnx_mac, codesign_macos=True)
+    av1_objs = None
+    if AV1_SRC.is_file() and has_av1_headers(mac_inc_dirs):
+        av1_cflags = [*WARN_FLAGS, "-isysroot", sdk, "-I", str(PORTABLE_DIR)]
+        for d in mac_inc_dirs:
+            av1_cflags += ["-I", d]
+        av1_objs = [plan_tu(AV1_SRC, av1_cflags)]
+
+    audio_cflags = [*WARN_FLAGS, "-isysroot", sdk, "-I", str(PORTABLE_DIR)]
+    for d in mac_inc_dirs:
+        audio_cflags += ["-I", d]
+    audio_objs = [plan_tu(AUDIO_SRC, audio_cflags), plan_tu(WHISPER_SRC, audio_cflags)]
+    has_sound_ai = SOUND_AI_SRC.is_file()
+    if has_sound_ai:
+        sound_cflags = [*audio_cflags, "-fobjc-arc"]
+        audio_objs.append(plan_tu(SOUND_AI_SRC, sound_cflags))
+
+    port_cflags = [*WARN_FLAGS, "-isysroot", sdk, "-I", str(PORTABLE_DIR)]
+    port_objs = [
+        plan_tu(s, port_cflags)
+        for s in (PORTABLE_SRC, PORTABLE_VIDEO_SRC, PORTABLE_IMG_SRC, PORTABLE_CAPTURE_SRC)
+    ]
+
+    onnx_cflags = [*WARN_FLAGS, "-isysroot", sdk, "-I", str(PORTABLE_DIR), "-I", str(AI_DIR)]
+    onnx_objs = [plan_tu(ONNX_SRC, onnx_cflags)]
+
+    # Compile all uncached .o files in parallel
+    compile_objects_parallel(cache_dir, compile_jobs)
+
+    # Link targets (each skipped if stamp matches)
+    def link_dylib(name: str, objs, link_extra):
+        out_path = out_dir / name
+        base_link = [
+            "-dynamiclib",
+            "-isysroot", sdk,
+            "-install_name", f"@rpath/{name}",
+            *MAC_LINK_OPT_FLAGS,
+            *link_extra,
+        ]
+        lhash = compute_link_hash(cc_fp, base_link, [k for _, k in objs])
+
+        def _link(staged: Path, _stage_dir: Path):
+            cmd = [cc, *base_link, *[str(o) for o, _ in objs], "-o", str(staged)]
+            run_cmd(cmd)
+
+        atomic_link(out_path, _link, lhash, cache_dir, codesign_macos=True)
+
+    # 1. libxum_apple_media.dylib
+    media_fw = []
+    for fw in APPLE_MEDIA_FRAMEWORKS:
+        media_fw += ["-framework", fw]
+    link_dylib("libxum_apple_media.dylib", media_objs, media_fw)
+
+    # 1b. libxum_apple_ai.dylib
+    ai_fw = []
+    for fw in APPLE_AI_FRAMEWORKS:
+        ai_fw += ["-framework", fw]
+    link_dylib("libxum_apple_ai.dylib", ai_objs, ai_fw)
+
+    # 2. libxum_av1_plugin.dylib (optional)
+    if av1_objs is not None:
+        link_dylib("libxum_av1_plugin.dylib", av1_objs, ["-lpthread"])
+    else:
+        print("Skipping optional macOS AV1 plugin bridge (svt-av1/dav1d headers not found)")
+
+    # 3. libxum_audio_bridge.dylib
+    audio_link = []
+    if has_sound_ai:
+        audio_link += [
+            "-framework", "Foundation",
+            "-framework", "AVFoundation",
+            "-framework", "CoreMedia",
+            "-framework", "SoundAnalysis",
+        ]
+    audio_link += ["-framework", "AudioToolbox", "-lpthread"]
+    link_dylib("libxum_audio_bridge.dylib", audio_objs, audio_link)
+
+    # 4. libxum_portable_media.dylib
+    link_dylib("libxum_portable_media.dylib", port_objs, ["-lpthread", "-lm"])
+
+    # 5. libxum_onnx_bridge.dylib
+    link_dylib("libxum_onnx_bridge.dylib", onnx_objs, ["-lpthread", "-lm"])
 
 
 # ---------------------------------------------------------------------------
@@ -321,74 +448,63 @@ def build_linux(out_dir: Path):
         cand_inc.extend(["/usr/include", "/usr/local/include"])
     linux_inc_dirs = collect_unique_dirs(cand_inc)
 
-    # 1. libxum_portable_media.so
+    cache_dir = CACHE_ROOT / f"linux-{Path(cc).name}"
+    headers_digest = compute_headers_digest()
+    cc_fp = compiler_fingerprint(cc)
+    compile_jobs = {}
+
+    def plan_tu(src: Path, cflags):
+        key = obj_cache_key(cc_fp, headers_digest, src, cflags)
+        obj_path = cache_dir / f"{src.stem}.{key}.o"
+        if obj_path not in compile_jobs:
+            compile_jobs[obj_path] = ([cc, *cflags, "-c", str(src), "-o", "__OUT_OBJ__"], None)
+        return obj_path, key
+
     require_file(PORTABLE_SRC, "portable media bridge")
     require_file(PORTABLE_VIDEO_SRC, "portable video codec bridge")
     require_file(PORTABLE_IMG_SRC, "portable image codec bridge")
     require_file(PORTABLE_CAPTURE_SRC, "portable capture bridge")
-
-    def _build_portable_linux(staged: Path, _stage_dir: Path):
-        cmd = [
-            cc, *WARN_FLAGS, "-shared", "-fPIC",
-            "-I", str(PORTABLE_DIR),
-            str(PORTABLE_SRC),
-            str(PORTABLE_VIDEO_SRC),
-            str(PORTABLE_IMG_SRC),
-            str(PORTABLE_CAPTURE_SRC),
-            "-ldl", "-lpthread", "-lm",
-            "-o", str(staged),
-        ]
-        run_cmd(cmd)
-
-    atomic_build(out_dir / "libxum_portable_media.so", _build_portable_linux)
-
-    # 2. libxum_onnx_bridge.so
     require_file(ONNX_SRC, "ONNX AI bridge")
-
-    def _build_onnx_linux(staged: Path, _stage_dir: Path):
-        cmd = [
-            cc, *WARN_FLAGS, "-shared", "-fPIC",
-            "-I", str(PORTABLE_DIR),
-            "-I", str(AI_DIR),
-            str(ONNX_SRC),
-            "-ldl", "-lpthread", "-lm",
-            "-o", str(staged),
-        ]
-        run_cmd(cmd)
-
-    atomic_build(out_dir / "libxum_onnx_bridge.so", _build_onnx_linux)
-
-    # 3. libxum_audio_bridge.so
     require_file(AUDIO_SRC, "audio bridge")
     require_file(WHISPER_SRC, "whisper audio bridge")
 
-    def _build_audio_linux(staged: Path, _stage_dir: Path):
-        cmd = [
-            cc, *WARN_FLAGS, "-shared", "-fPIC",
-            "-I", str(PORTABLE_DIR),
-        ]
-        for d in linux_inc_dirs:
-            if d != "/usr/include":
-                cmd += ["-I", d]
-        cmd += [str(AUDIO_SRC), str(WHISPER_SRC), "-ldl", "-lpthread", "-lm", "-o", str(staged)]
-        run_cmd(cmd)
+    base_cf = [*WARN_FLAGS, "-fPIC", *GNU_SECTION_FLAGS]
+    port_cf = [*base_cf, "-I", str(PORTABLE_DIR)]
+    port_objs = [
+        plan_tu(s, port_cf)
+        for s in (PORTABLE_SRC, PORTABLE_VIDEO_SRC, PORTABLE_IMG_SRC, PORTABLE_CAPTURE_SRC)
+    ]
 
-    atomic_build(out_dir / "libxum_audio_bridge.so", _build_audio_linux)
+    onnx_cf = [*base_cf, "-I", str(PORTABLE_DIR), "-I", str(AI_DIR)]
+    onnx_objs = [plan_tu(ONNX_SRC, onnx_cf)]
 
-    # 4. libxum_av1_plugin.so (optional, only if svt-av1 & dav1d headers found)
+    audio_cf = [*base_cf, "-I", str(PORTABLE_DIR)]
+    for d in linux_inc_dirs:
+        if d != "/usr/include":
+            audio_cf += ["-I", d]
+    audio_objs = [plan_tu(AUDIO_SRC, audio_cf), plan_tu(WHISPER_SRC, audio_cf)]
+
+    av1_objs = None
     if AV1_SRC.is_file() and has_av1_headers(linux_inc_dirs):
-        def _build_av1_linux(staged: Path, _stage_dir: Path):
-            cmd = [
-                cc, *WARN_FLAGS, "-shared", "-fPIC",
-                "-I", str(PORTABLE_DIR),
-            ]
-            for d in linux_inc_dirs:
-                if d != "/usr/include":
-                    cmd += ["-I", d]
-            cmd += [str(AV1_SRC), "-ldl", "-lpthread", "-o", str(staged)]
-            run_cmd(cmd)
+        av1_objs = [plan_tu(AV1_SRC, audio_cf)]
 
-        atomic_build(out_dir / "libxum_av1_plugin.so", _build_av1_linux)
+    compile_objects_parallel(cache_dir, compile_jobs)
+
+    def link_so(name: str, objs, libs):
+        out_path = out_dir / name
+        base_link = ["-shared", "-fPIC", *GNU_LINK_GC_FLAGS]
+        lhash = compute_link_hash(cc_fp, [*base_link, *libs], [k for _, k in objs])
+
+        def _link(staged: Path, _stage_dir: Path):
+            run_cmd([cc, *base_link, *[str(o) for o, _ in objs], *libs, "-o", str(staged)])
+
+        atomic_link(out_path, _link, lhash, cache_dir)
+
+    link_so("libxum_portable_media.so", port_objs, ["-ldl", "-lpthread", "-lm"])
+    link_so("libxum_onnx_bridge.so", onnx_objs, ["-ldl", "-lpthread", "-lm"])
+    link_so("libxum_audio_bridge.so", audio_objs, ["-ldl", "-lpthread", "-lm"])
+    if av1_objs is not None:
+        link_so("libxum_av1_plugin.so", av1_objs, ["-ldl", "-lpthread"])
     else:
         print("Skipping optional Linux AV1 plugin bridge (svt-av1/dav1d headers not found)")
 
@@ -441,50 +557,94 @@ def build_windows(out_dir: Path):
         cand_inc.extend(["/mingw64/include", "C:/msys64/mingw64/include"])
     win_inc_dirs = collect_unique_dirs(cand_inc)
 
-    def _compile_win_dll(src, out_name: str, extra_incs=None, extra_libs=None):
-        extra_incs = extra_incs or []
-        extra_libs = extra_libs or []
-        src_list = [str(s) for s in src] if isinstance(src, (list, tuple)) else [str(src)]
+    cache_dir = CACHE_ROOT / f"windows-{Path(cc).name}"
+    headers_digest = compute_headers_digest()
+    cc_fp = compiler_fingerprint(cc)
 
-        def _build(staged: Path, stage_dir: Path):
-            if is_msvc:
-                cmd = [cc, "/nologo", "/O2", "/W3", "/LD", f"/I{PORTABLE_DIR}"]
-                for inc in extra_incs:
-                    cmd.append(f"/I{inc}")
-                cmd += [*src_list, f"/Fe:{staged}"]
-                run_cmd(cmd, cwd=str(stage_dir))
-            else:
-                cmd = [cc, *WARN_FLAGS, "-shared", "-I", str(PORTABLE_DIR)]
-                for inc in extra_incs:
-                    cmd += ["-I", str(inc)]
-                if is_mingw_gcc:
-                    cmd.append("-static-libgcc")
-                cmd.extend(src_list)
-                cmd.extend(extra_libs)
-                cmd += ["-o", str(staged)]
-                run_cmd(cmd)
-
-        atomic_build(out_dir / out_name, _build)
-
-    # 1. xum_portable_media.dll
     require_file(PORTABLE_SRC, "portable media bridge")
     require_file(PORTABLE_VIDEO_SRC, "portable video codec bridge")
     require_file(PORTABLE_IMG_SRC, "portable image codec bridge")
     require_file(PORTABLE_CAPTURE_SRC, "portable capture bridge")
-    _compile_win_dll([PORTABLE_SRC, PORTABLE_VIDEO_SRC, PORTABLE_IMG_SRC, PORTABLE_CAPTURE_SRC], "xum_portable_media.dll", extra_libs=["-lgdi32", "-luser32", "-lwinmm", "-lm"])
-
-    # 2. xum_onnx_bridge.dll
     require_file(ONNX_SRC, "ONNX AI bridge")
-    _compile_win_dll(ONNX_SRC, "xum_onnx_bridge.dll", extra_incs=[AI_DIR], extra_libs=["-lm"])
-
-    # 3. xum_audio_bridge.dll
     require_file(AUDIO_SRC, "audio bridge")
     require_file(WHISPER_SRC, "whisper audio bridge")
-    _compile_win_dll([AUDIO_SRC, WHISPER_SRC], "xum_audio_bridge.dll", extra_libs=["-lm"])
 
-    # 4. xum_av1_plugin.dll (optional, only if svt-av1 & dav1d headers found for Windows target)
+    if is_msvc:
+        def _compile_win_msvc(src, out_name: str, extra_incs=None, extra_libs=None):
+            extra_incs = extra_incs or []
+            src_list = [str(s) for s in src] if isinstance(src, (list, tuple)) else [str(src)]
+            out_path = out_dir / out_name
+            flags = ["/nologo", "/O2", "/W3", "/LD", "/Gy", "/Gw", f"/I{PORTABLE_DIR}"]
+            for inc in extra_incs:
+                flags.append(f"/I{inc}")
+            link_tail = ["/link", "/OPT:REF", "/OPT:ICF"]
+            h = hashlib.sha256()
+            h.update((cc_fp + headers_digest + "\x1f".join(flags + link_tail)).encode("utf-8"))
+            for s in src_list:
+                h.update(Path(s).read_bytes())
+            lhash = h.hexdigest()[:20]
+
+            def _build(staged: Path, stage_dir: Path):
+                run_cmd([cc, *flags, *src_list, f"/Fe:{staged}", *link_tail], cwd=str(stage_dir))
+
+            atomic_link(out_path, _build, lhash, cache_dir)
+
+        _compile_win_msvc([PORTABLE_SRC, PORTABLE_VIDEO_SRC, PORTABLE_IMG_SRC, PORTABLE_CAPTURE_SRC], "xum_portable_media.dll")
+        _compile_win_msvc(ONNX_SRC, "xum_onnx_bridge.dll", extra_incs=[AI_DIR])
+        _compile_win_msvc([AUDIO_SRC, WHISPER_SRC], "xum_audio_bridge.dll")
+        if AV1_SRC.is_file() and has_av1_headers(win_inc_dirs):
+            _compile_win_msvc(AV1_SRC, "xum_av1_plugin.dll", extra_incs=win_inc_dirs)
+        else:
+            print("Skipping optional Windows AV1 plugin bridge (svt-av1/dav1d headers not found for Windows target)")
+        return
+
+    compile_jobs = {}
+
+    def plan_tu(src: Path, cflags):
+        key = obj_cache_key(cc_fp, headers_digest, src, cflags)
+        obj_path = cache_dir / f"{src.stem}.{key}.o"
+        if obj_path not in compile_jobs:
+            compile_jobs[obj_path] = ([cc, *cflags, "-c", str(src), "-o", "__OUT_OBJ__"], None)
+        return obj_path, key
+
+    base_cf = [*WARN_FLAGS, *GNU_SECTION_FLAGS, "-I", str(PORTABLE_DIR)]
+    port_objs = [
+        plan_tu(s, base_cf)
+        for s in (PORTABLE_SRC, PORTABLE_VIDEO_SRC, PORTABLE_IMG_SRC, PORTABLE_CAPTURE_SRC)
+    ]
+    onnx_objs = [plan_tu(ONNX_SRC, [*base_cf, "-I", str(AI_DIR)])]
+    audio_objs = [plan_tu(AUDIO_SRC, base_cf), plan_tu(WHISPER_SRC, base_cf)]
+    av1_objs = None
     if AV1_SRC.is_file() and has_av1_headers(win_inc_dirs):
-        _compile_win_dll(AV1_SRC, "xum_av1_plugin.dll", extra_incs=win_inc_dirs)
+        av1_cf = [*base_cf]
+        for inc in win_inc_dirs:
+            av1_cf += ["-I", str(inc)]
+        av1_objs = [plan_tu(AV1_SRC, av1_cf)]
+
+    compile_objects_parallel(cache_dir, compile_jobs)
+
+    def link_dll(name: str, objs, extra_libs=None):
+        extra_libs = extra_libs or []
+        out_path = out_dir / name
+        base_link = ["-shared", *GNU_LINK_GC_FLAGS]
+        if is_mingw_gcc:
+            base_link.extend(["-static-libgcc", "-static"])
+        lhash = compute_link_hash(cc_fp, [*base_link, *extra_libs], [k for _, k in objs])
+
+        def _link(staged: Path, _stage_dir: Path):
+            run_cmd([cc, *base_link, *[str(o) for o, _ in objs], *extra_libs, "-o", str(staged)])
+
+        atomic_link(out_path, _link, lhash, cache_dir)
+
+    # 1. xum_portable_media.dll (includes Windows Media Foundation H.264 dec/enc MFT libs)
+    link_dll("xum_portable_media.dll", port_objs, ["-lgdi32", "-luser32", "-lwinmm", "-lmfplat", "-lmfuuid", "-lole32", "-lm"])
+    # 2. xum_onnx_bridge.dll
+    link_dll("xum_onnx_bridge.dll", onnx_objs, ["-lm"])
+    # 3. xum_audio_bridge.dll (preserves Windows Media Foundation AAC MFT libs)
+    link_dll("xum_audio_bridge.dll", audio_objs, ["-lmfplat", "-lmfuuid", "-lole32", "-lm"])
+    # 4. xum_av1_plugin.dll (optional)
+    if av1_objs is not None:
+        link_dll("xum_av1_plugin.dll", av1_objs)
     else:
         print("Skipping optional Windows AV1 plugin bridge (svt-av1/dav1d headers not found for Windows target)")
 

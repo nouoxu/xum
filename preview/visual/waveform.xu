@@ -168,8 +168,9 @@ pub fn generate_waveform_png(input_path string, out_png string, width int, heigh
             sq_r = sq_l
         } else {
             for fi in f0:f1 {
-                s0 := da.pcm[fi * ch]
-                s1 := da.pcm[fi * ch + 1]
+                $s0 := f32(0.0)
+                $s1 := f32(0.0)
+                loudness.downmix_frame_lr_f32(&da.pcm, fi * ch, ch, $&s0, $&s1)
                 $lv := s0
                 if lv < zero_f { lv = zero_f - lv }
                 $rv := s1

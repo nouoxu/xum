@@ -14,6 +14,8 @@ hw #"github.com/xulang-org/xum/codec/hw"
 audio #"github.com/xulang-org/xum/codec/audio"
 live #"github.com/xulang-org/xum/protocol/live"
 
+const MAX_DELAY_QUEUE_ITEMS = 18000
+
 pub struct TranscodeRenditionSpec {
     pub name string
     pub width int
@@ -105,25 +107,29 @@ pub fn parse_transcode_specs(specs_str &string) []TranscodeRenditionSpec {
 
 pub fn write_live_abr_master_m3u8(out_dir string, src_key string, has_src_hls bool, src_w int, src_h int, specs &[]TranscodeRenditionSpec) bool {
     if out_dir.len == 0 || src_key.len == 0 { << false }
-    dir := out_dir + "/" + src_key + "_hls"
+    safe_src := live.sanitize_stream_key(&src_key)
+    hname := safe_src + "_hls"
+    dir := live.resolve_confined_path(&out_dir, &hname)
+    if dir.len == 0 { << false }
     pull_mkdir_quiet(dir + "")
     $m3u := "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-INDEPENDENT-SEGMENTS\n"
-    m3u = m3u + "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"Live CC\",DEFAULT=NO,AUTOSELECT=NO,LANGUAGE=\"en\",URI=\"/hls/" + src_key + "/subs.m3u8\"\n"
+    m3u = m3u + "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"Live CC\",DEFAULT=NO,AUTOSELECT=NO,LANGUAGE=\"en\",URI=\"/hls/" + safe_src + "/subs.m3u8\"\n"
     if has_src_hls {
         $sw := src_w
         $sh := src_h
         if sw <= 0 { sw = 1280 }
         if sh <= 0 { sh = 720 }
         m3u = m3u + "#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=" + strconv.itoa(sw) + "x" + strconv.itoa(sh) +
-              ",CODECS=\"avc1.640028,mp4a.40.2\",SUBTITLES=\"subs\"\n/hls/" + src_key + "/live.m3u8\n"
+              ",CODECS=\"avc1.640028,mp4a.40.2\",SUBTITLES=\"subs\"\n/hls/" + safe_src + "/live.m3u8\n"
     }
     for i in 0:specs.len {
         r := &specs[i]
         bw := (r.kbps + 128) * 1000
+        safe_rn := live.sanitize_stream_key(&r.name)
         m3u = m3u + "#EXT-X-STREAM-INF:BANDWIDTH=" + strconv.itoa(bw) + ",RESOLUTION=" +
               strconv.itoa(r.width) + "x" + strconv.itoa(r.height) +
               ",CODECS=\"avc1.640028,mp4a.40.2\",SUBTITLES=\"subs\"\n/hls/" +
-              src_key + "_" + r.name + "/live.m3u8\n"
+              safe_src + "_" + safe_rn + "/live.m3u8\n"
     }
     os.write(dir + "/master.m3u8", m3u) >>> (e) {
         _ := e.msg()
@@ -204,20 +210,103 @@ fn tc_drain_enc_packets(hub &live.LiveHub, rp $&AbrRenditionPipe, write_hls bool
     }
 }
 
+fn transcode_init_pipes(hub &live.LiveHub, src_key &string, pkt &live.LivePacket, specs &[]TranscodeRenditionSpec,
+                       out_dir &string, write_hls bool, llhls bool, part_ms int, dvr bool,
+                       dash bool, hls_enc bool, hls_key &string, hls_win int,
+                       has_saved_aseq bool, saved_aseq &live.LivePacket,
+                       src_w $&int, src_h $&int, pipes $&[]AbrRenditionPipe) bool {
+    $cid := 1
+    if pkt.codec == live.CODEC_HEVC { cid = 2 }
+    else if pkt.codec == live.CODEC_AV1 { cid = 3 }
+    $mst := media.empty_stream(1)
+    if cid == 1 && pkt.data.len >= 7 {
+        bitstream.parse_avcc(&pkt.data, $&mst)
+    } else if cid == 2 && pkt.data.len >= 23 {
+        bitstream.parse_hvcc(&pkt.data, $&mst)
+    }
+    if mst.width > 0 { *src_w = mst.width }
+    if mst.height > 0 { *src_h = mst.height }
+
+    for si in 0:specs.len {
+        sp := &specs[si]
+        rkey := *src_key + "_" + sp.name
+        $dec := hw.open_portable_video_decoder(cid, *src_w, *src_h, &pkt.data, sp.width, sp.height) >>> (e) {
+            _ := e.msg()
+            ->
+        }
+        enc := hw.portable_live_enc_create(1, sp.width, sp.height, 15, 1, sp.kbps, sp.kbps, sp.kbps * 2, 15, true) >>> (e) {
+            _ := e.msg()
+            dec.close()
+            ->
+        }
+        _ := hub.publish_start_session(rkey + "")
+        safe_rkey := live.sanitize_stream_key(&rkey)
+        rhls_name := safe_rkey + "_hls"
+        rdir := live.resolve_confined_path(out_dir, &rhls_name)
+        $r_hls := live.new_rolling_hls(rdir + "", hls_win, !dvr, false)
+        if write_hls && rdir.len > 0 {
+            pull_mkdir_quiet(rdir + "")
+            r_hls = pull_make_hls_writer(rdir + "", hls_win, llhls, part_ms, dvr, dash, hls_enc, *hls_key + "")
+        }
+        pipes.push(AbrRenditionPipe{
+            key: rkey + "",
+            name: sp.name + "",
+            width: sp.width,
+            height: sp.height,
+            kbps: sp.kbps,
+            dec: dec,
+            enc: enc,
+            seq_sent: false,
+            last_dts_ms: -1,
+            hls: r_hls
+        })
+    }
+    if pipes.len == 0 { << false }
+    _ := write_live_abr_master_m3u8(*out_dir + "", *src_key + "", write_hls, *src_w, *src_h, specs)
+    if has_saved_aseq {
+        for pi in 0:pipes.len {
+            ap_s := live.clone_packet(saved_aseq)
+            hub.publish_packet(pipes[pi].key + "", &ap_s)
+            if write_hls {
+                hw_r := $&pipes[pi].hls
+                _ := hw_r.feed_packet(&ap_s)
+            }
+        }
+    }
+    << true
+}
+
+fn transcode_close_pipes(hub &live.LiveHub, pipes $&[]AbrRenditionPipe, rgb_buf $&[]u8, rgba_buf $&[]u8, write_hls bool) {
+    for pi in 0:pipes.len {
+        _ := pipes[pi].dec.flush()
+        while true {
+            $out_pts := 0
+            rc := pipes[pi].dec.pop_rgb24(rgb_buf, $&out_pts)
+            if rc <= 0 { <- }
+            tc_rgb24_to_rgba32(rgb_buf, pipes[pi].width, pipes[pi].height, rgba_buf)
+            _ := pipes[pi].enc.feed_rgba(rgba_buf, out_pts, 66)
+            tc_drain_enc_packets(hub, $&pipes[pi], write_hls)
+        }
+        _ := pipes[pi].enc.flush()
+        tc_drain_enc_packets(hub, $&pipes[pi], write_hls)
+        dp := $&pipes[pi].dec
+        dp.close()
+        ep_c := $&pipes[pi].enc
+        ep_c.close()
+        if write_hls {
+            hw_r := $&pipes[pi].hls
+            _ := hw_r.finish()
+        }
+        hub.publish_stop(pipes[pi].key + "")
+    }
+}
+
 fn gateway_transcode_worker(hub live.LiveHub, src_key string, specs_str string, env GatewayPullEnv) {
     out_dir := env.out_dir + ""
     write_hls := env.write_hls
-    llhls := env.llhls
-    part_ms := env.part_ms
-    dvr := env.dvr
-    dash := env.dash
-    hls_enc := env.hls_enc
-    hls_key := env.hls_key + ""
-    hls_win := env.hls_win
-    verbose := env.verbose
     specs := parse_transcode_specs(&specs_str)
     if specs.len == 0 { << }
-    if verbose {
+    if env.verbose {
         println("xum serve --transcode: starting ABR ladder for '" + src_key + "' (" + strconv.itoa(specs.len) + " renditions)")
     }
 
@@ -245,63 +334,10 @@ fn gateway_transcode_worker(hub live.LiveHub, src_key string, specs_str string, 
             if pkt.kind != live.PKT_VIDEO || !pkt.is_seq_header || pkt.data.len < 7 {
                 ->
             }
-            $cid := 1
-            if pkt.codec == live.CODEC_HEVC { cid = 2 }
-            else if pkt.codec == live.CODEC_AV1 { cid = 3 }
-            $mst := media.empty_stream(1)
-            if cid == 1 && pkt.data.len >= 7 {
-                bitstream.parse_avcc(&pkt.data, $&mst)
-            } else if cid == 2 && pkt.data.len >= 23 {
-                bitstream.parse_hvcc(&pkt.data, $&mst)
-            }
-            if mst.width > 0 { src_w = mst.width }
-            if mst.height > 0 { src_h = mst.height }
-
-            for si in 0:specs.len {
-                sp := &specs[si]
-                rkey := src_key + "_" + sp.name
-                $dec := hw.open_portable_video_decoder(cid, src_w, src_h, &pkt.data, sp.width, sp.height) >>> (e) {
-                    _ := e.msg()
-                    ->
-                }
-                enc := hw.portable_live_enc_create(1, sp.width, sp.height, 15, 1, sp.kbps, sp.kbps, sp.kbps * 2, 15, true) >>> (e) {
-                    _ := e.msg()
-                    dec.close()
-                    ->
-                }
-                _ := hub.publish_start_session(rkey + "")
-                $r_hls := live.new_rolling_hls(out_dir + "/" + rkey + "_hls", hls_win, !dvr, false)
-                if write_hls {
-                    rdir := out_dir + "/" + rkey + "_hls"
-                    pull_mkdir_quiet(rdir + "")
-                    r_hls = pull_make_hls_writer(rdir + "", hls_win, llhls, part_ms, dvr, dash, hls_enc, hls_key + "")
-                }
-                pipes.push(AbrRenditionPipe{
-                    key: rkey + "",
-                    name: sp.name + "",
-                    width: sp.width,
-                    height: sp.height,
-                    kbps: sp.kbps,
-                    dec: dec,
-                    enc: enc,
-                    seq_sent: false,
-                    last_dts_ms: -1,
-                    hls: r_hls
-                })
-            }
-            if pipes.len == 0 { <- }
+            if !transcode_init_pipes(&hub, &src_key, &pkt, &specs, &out_dir, write_hls,
+                                     env.llhls, env.part_ms, env.dvr, env.dash, env.hls_enc, &env.hls_key, env.hls_win,
+                                     has_saved_aseq, &saved_aseq, $&src_w, $&src_h, $&pipes) { <- }
             started = true
-            _ := write_live_abr_master_m3u8(out_dir + "", src_key + "", write_hls, src_w, src_h, &specs)
-            if has_saved_aseq {
-                for pi in 0:pipes.len {
-                    ap_s := live.clone_packet(&saved_aseq)
-                    hub.publish_packet(pipes[pi].key + "", &ap_s)
-                    if write_hls {
-                        hw_r := $&pipes[pi].hls
-                        _ := hw_r.feed_packet(&ap_s)
-                    }
-                }
-            }
             ->
         }
 
@@ -336,28 +372,7 @@ fn gateway_transcode_worker(hub live.LiveHub, src_key string, specs_str string, 
         }
     }
 
-    for pi in 0:pipes.len {
-        _ := pipes[pi].dec.flush()
-        while true {
-            $out_pts := 0
-            rc := pipes[pi].dec.pop_rgb24($&rgb_buf, $&out_pts)
-            if rc <= 0 { <- }
-            tc_rgb24_to_rgba32(&rgb_buf, pipes[pi].width, pipes[pi].height, $&rgba_buf)
-            _ := pipes[pi].enc.feed_rgba(&rgba_buf, out_pts, 66)
-            tc_drain_enc_packets(&hub, $&pipes[pi], write_hls)
-        }
-        _ := pipes[pi].enc.flush()
-        tc_drain_enc_packets(&hub, $&pipes[pi], write_hls)
-        dp := $&pipes[pi].dec
-        dp.close()
-        ep_c := $&pipes[pi].enc
-        ep_c.close()
-        if write_hls {
-            hw_r := $&pipes[pi].hls
-            _ := hw_r.finish()
-        }
-        hub.publish_stop(pipes[pi].key + "")
-    }
+    transcode_close_pipes(&hub, $&pipes, $&rgb_buf, $&rgba_buf, write_hls)
     hub.unsubscribe(src_key + "", sub.id)
 }
 
@@ -368,6 +383,7 @@ struct DelayedLiveItem {
 
 struct DelayQueueState {
     items []DelayedLiveItem
+    head int
     eof bool
 }
 
@@ -382,7 +398,18 @@ fn delay_reader_worker(sub live.LiveSubHandle, qch chan DelayQueueState, hub liv
             <-
         }
         $qs := <- qch
-        qs.items.push(DelayedLiveItem{recv_ms: live.now_ms(), pkt: pkt})
+        if qs.head >= 256 && qs.head * 2 >= qs.items.len {
+            $comp := []DelayedLiveItem{}
+            comp.reserve(qs.items.len - qs.head + 1)
+            for ci in qs.head:qs.items.len {
+                comp.push(DelayedLiveItem{recv_ms: qs.items[ci].recv_ms, pkt: live.clone_packet(&qs.items[ci].pkt)})
+            }
+            qs.items = comp
+            qs.head = 0
+        }
+        if qs.items.len - qs.head < MAX_DELAY_QUEUE_ITEMS {
+            qs.items.push(DelayedLiveItem{recv_ms: live.now_ms(), pkt: live.clone_packet(&pkt)})
+        }
         qch <- qs
     }
 }
@@ -392,7 +419,7 @@ fn gateway_delay_worker(hub live.LiveHub, channel string, source string, delay_m
     sub := hub.subscribe(source + "", 512)
     sub_id := sub.id
     qch := chan DelayQueueState{cap: 1}
-    qch <- DelayQueueState{items: []DelayedLiveItem{}, eof: false}
+    qch <- DelayQueueState{items: []DelayedLiveItem{}, head: 0, eof: false}
     xu delay_reader_worker(sub, qch, hub, channel + "")
 
     if verbose {
@@ -416,6 +443,7 @@ fn gateway_delay_worker(hub live.LiveHub, channel string, source string, delay_m
             dump_cnt += 1
             $qs := <- qch
             qs.items = []DelayedLiveItem{}
+            qs.head = 0
             qch <- qs
             waiting_dump_key = true
             $cue_dts := last_v_dts + 33
@@ -441,17 +469,29 @@ fn gateway_delay_worker(hub live.LiveHub, channel string, source string, delay_m
         $ready := []live.LivePacket{}
         $is_eof := false
         $qs := <- qch
-        is_eof = qs.eof && qs.items.len == 0
-        $rem := []DelayedLiveItem{}
-        for i in 0:qs.items.len {
-            it := &qs.items[i]
+        while qs.head < qs.items.len {
+            hi := qs.head
+            it := &qs.items[hi]
             if it.pkt.is_seq_header || (now - it.recv_ms) >= delay_ms {
                 ready.push(live.clone_packet(&it.pkt))
+                qs.head += 1
             } else {
-                rem.push(DelayedLiveItem{recv_ms: it.recv_ms, pkt: live.clone_packet(&it.pkt)})
+                <-
             }
         }
-        qs.items = rem
+        if qs.head >= qs.items.len {
+            qs.items = []DelayedLiveItem{}
+            qs.head = 0
+        } else if qs.head >= 256 && qs.head * 2 >= qs.items.len {
+            $comp := []DelayedLiveItem{}
+            comp.reserve(qs.items.len - qs.head)
+            for ci in qs.head:qs.items.len {
+                comp.push(DelayedLiveItem{recv_ms: qs.items[ci].recv_ms, pkt: live.clone_packet(&qs.items[ci].pkt)})
+            }
+            qs.items = comp
+            qs.head = 0
+        }
+        is_eof = qs.eof && qs.head >= qs.items.len
         qch <- qs
 
         for ri in 0:ready.len {
@@ -658,6 +698,55 @@ pub fn compose_frames_rgba(main_rgb &[]u8, sub_rgb &[]u8, has_sub bool,
     }
 }
 
+fn drain_live_h264_enc_packets(hub &live.LiveHub, enc $&hw.PortableLiveEncoder, output &string,
+                                write_hls bool, hls_w $&live.LiveRollingHls,
+                                seq_sent $&bool, last_dts $&int) {
+    while true {
+        ep := enc.pop_packet()
+        if !ep.valid { <- }
+        if !(*seq_sent) {
+            ed := enc.extradata()
+            if ed.len > 0 {
+                sp := live.LivePacket{
+                    kind: live.PKT_VIDEO, codec: live.CODEC_H264, is_key: true, is_seq_header: true,
+                    dts_ms: 0, cts_ms: 0, data: live.clone_bytes(&ed)
+                }
+                hub.publish_packet(*output + "", &sp)
+                if write_hls { _ := hls_w.feed_packet(&sp) }
+                *seq_sent = true
+            }
+        }
+        $dts := ep.dts
+        if *last_dts >= 0 && dts <= *last_dts { dts = *last_dts + 1 }
+        *last_dts = dts
+        $cts := ep.pts - ep.dts
+        if cts < 0 { cts = 0 }
+        vp := live.LivePacket{
+            kind: live.PKT_VIDEO, codec: live.CODEC_H264, is_key: ep.is_key, is_seq_header: false,
+            dts_ms: dts, cts_ms: cts, data: normalize_avcc_sample(&ep.data)
+        }
+        hub.publish_packet(*output + "", &vp)
+        if write_hls { _ := hls_w.feed_packet(&vp) }
+    }
+}
+
+fn open_live_decoder_from_seq(pkt &live.LivePacket, dst_w int, dst_h int) hw.PortableVideoDecoder {
+    $cid := 1
+    if pkt.codec == live.CODEC_HEVC { cid = 2 }
+    else if pkt.codec == live.CODEC_AV1 { cid = 3 }
+    $mst := media.empty_stream(1)
+    if cid == 1 && pkt.data.len >= 7 {
+        bitstream.parse_avcc(&pkt.data, $&mst)
+    } else if cid == 2 && pkt.data.len >= 23 {
+        bitstream.parse_hvcc(&pkt.data, $&mst)
+    }
+    $sw := mst.width
+    $sh := mst.height
+    if sw <= 0 { sw = 320 }
+    if sh <= 0 { sh = 180 }
+    << hw.open_portable_video_decoder(cid, sw, sh, &pkt.data, dst_w, dst_h) >>>
+}
+
 fn gateway_compose_worker(hub live.LiveHub, req live.DynamicComposeReq, env GatewayPullEnv) {
     $w := req.width
     $h := req.height
@@ -747,21 +836,8 @@ fn gateway_compose_worker(hub live.LiveHub, req live.DynamicComposeReq, env Gate
         }
         if pkt.kind != live.PKT_VIDEO { -> }
         if pkt.is_seq_header {
-            $cid := 1
-            if pkt.codec == live.CODEC_HEVC { cid = 2 }
-            else if pkt.codec == live.CODEC_AV1 { cid = 3 }
-            $mst := media.empty_stream(1)
-            if cid == 1 && pkt.data.len >= 7 {
-                bitstream.parse_avcc(&pkt.data, $&mst)
-            } else if cid == 2 && pkt.data.len >= 23 {
-                bitstream.parse_hvcc(&pkt.data, $&mst)
-            }
-            $sw := mst.width
-            $sh := mst.height
-            if sw <= 0 { sw = 320 }
-            if sh <= 0 { sh = 180 }
             dec.close()
-            dec = hw.open_portable_video_decoder(cid, sw, sh, &pkt.data, main_w, main_h) >>> (e) {
+            dec = open_live_decoder_from_seq(&pkt, main_w, main_h) >>> (e) {
                 _ := e.msg()
                 <-
             }
@@ -784,53 +860,13 @@ fn gateway_compose_worker(hub live.LiveHub, req live.DynamicComposeReq, env Gate
             $fpts := opts
             if fpts < 0 { fpts = pkt.dts_ms }
             _ := enc.feed_rgba(&comp_rgba, fpts, 66)
-            while true {
-                ep := enc.pop_packet()
-                if !ep.valid { <- }
-                if !seq_sent {
-                    ed := enc.extradata()
-                    if ed.len > 0 {
-                        sp := live.LivePacket{
-                            kind: live.PKT_VIDEO, codec: live.CODEC_H264, is_key: true, is_seq_header: true,
-                            dts_ms: 0, cts_ms: 0, data: live.clone_bytes(&ed)
-                        }
-                        hub.publish_packet(req.output + "", &sp)
-                        if env.write_hls { _ := hls_w.feed_packet(&sp) }
-                        seq_sent = true
-                    }
-                }
-                $dts := ep.dts
-                if last_dts >= 0 && dts <= last_dts { dts = last_dts + 1 }
-                last_dts = dts
-                $cts := ep.pts - ep.dts
-                if cts < 0 { cts = 0 }
-                vp := live.LivePacket{
-                    kind: live.PKT_VIDEO, codec: live.CODEC_H264, is_key: ep.is_key, is_seq_header: false,
-                    dts_ms: dts, cts_ms: cts, data: normalize_avcc_sample(&ep.data)
-                }
-                hub.publish_packet(req.output + "", &vp)
-                if env.write_hls { _ := hls_w.feed_packet(&vp) }
-            }
+            drain_live_h264_enc_packets(&hub, $&enc, &req.output, env.write_hls, $&hls_w, $&seq_sent, $&last_dts)
         }
     }
 
     _ := dec.flush()
     _ := enc.flush()
-    while true {
-        ep := enc.pop_packet()
-        if !ep.valid { <- }
-        $dts := ep.dts
-        if last_dts >= 0 && dts <= last_dts { dts = last_dts + 1 }
-        last_dts = dts
-        $cts := ep.pts - ep.dts
-        if cts < 0 { cts = 0 }
-        vp := live.LivePacket{
-            kind: live.PKT_VIDEO, codec: live.CODEC_H264, is_key: ep.is_key, is_seq_header: false,
-            dts_ms: dts, cts_ms: cts, data: normalize_avcc_sample(&ep.data)
-        }
-        hub.publish_packet(req.output + "", &vp)
-        if env.write_hls { _ := hls_w.feed_packet(&vp) }
-    }
+    drain_live_h264_enc_packets(&hub, $&enc, &req.output, env.write_hls, $&hls_w, $&seq_sent, $&last_dts)
     dec.close()
     enc.close()
     _ := hub.stop_compose(req.output + "")
@@ -906,11 +942,13 @@ fn gateway_slate_worker(hub live.LiveHub, req live.DynamicSlateReq, env GatewayP
     $has_aac := true
 
     sess_id := hub.publish_start_session(req.key + "")
-    $hls_w := live.new_rolling_hls(env.out_dir + "/" + req.key + "_hls", env.hls_win, !env.dvr, false)
-    if env.write_hls {
-        hdir := env.out_dir + "/" + req.key + "_hls"
-        pull_mkdir_quiet(hdir + "")
-        hls_w = pull_make_hls_writer(hdir + "", env.hls_win, env.llhls, env.part_ms, env.dvr, env.dash, env.hls_enc, env.hls_key + "")
+    safe_slate_k := live.sanitize_stream_key(&req.key)
+    shls_name := safe_slate_k + "_hls"
+    hdir_s := live.resolve_confined_path(&env.out_dir, &shls_name)
+    $hls_w := live.new_rolling_hls(hdir_s + "", env.hls_win, !env.dvr, false)
+    if env.write_hls && hdir_s.len > 0 {
+        pull_mkdir_quiet(hdir_s + "")
+        hls_w = pull_make_hls_writer(hdir_s + "", env.hls_win, env.llhls, env.part_ms, env.dvr, env.dash, env.hls_enc, env.hls_key + "")
     }
     if env.verbose {
         println("xum serve --slate: generating standby stream '" + req.key + "' (\"" + txt + "\")")
@@ -1048,6 +1086,194 @@ fn so_parse_aac_asc(asc &[]u8, sr $&int, ch $&int) {
     if parsed_ch == 1 || parsed_ch == 2 { *ch = parsed_ch }
 }
 
+fn playout_wait_or_skip(hub &live.LiveHub, key &string, sess_id int, target_wall int, playlist $&[]string) bool {
+    while live.now_ms() < target_wall {
+        if hub.is_playout_stopped(*key + "") || hub.is_kicked(*key + "", sess_id) { << true }
+        $added_w := []string{}
+        if hub.consume_playout_ctrl(*key + "", $&added_w) {
+            for k in 0:added_w.len {
+                if added_w[k].len > 0 { playlist.push(added_w[k] + "") }
+            }
+            << true
+        }
+        for k in 0:added_w.len {
+            if added_w[k].len > 0 { playlist.push(added_w[k] + "") }
+        }
+        $rem := target_wall - live.now_ms()
+        if rem > 30 { rem = 30 }
+        if rem > 0 { time.sleep(rem * 1000000) }
+    }
+    << hub.is_playout_stopped(*key + "") || hub.is_kicked(*key + "", sess_id)
+}
+
+fn playout_stream_one_item(hub &live.LiveHub, key &string, sess_id int, idx int, played int, fpath &string,
+                           write_hls bool, hls_w $&live.LiveRollingHls, playlist $&[]string,
+                           base_dts_ms $&int, last_dts_ms $&int) bool {
+    $m := mmap.open(*fpath + "") >>> (e) {
+        _ := e.msg()
+        << false
+    }
+    info := mp4.parse(&m, *fpath + "") >>> (e) {
+        _ := e.msg()
+        so_close_mmap_quiet($&m)
+        << false
+    }
+
+    $v_idx := -1
+    $a_idx := -1
+    for si in 0:info.streams.len {
+        st := &info.streams[si]
+        if v_idx < 0 && st.kind == media.TRACK_VIDEO && (st.codec == media.CODEC_H264 || st.codec == media.CODEC_HEVC) {
+            v_idx = si
+        } else if a_idx < 0 && st.kind == media.TRACK_AUDIO && (st.codec == media.CODEC_AAC || st.codec == media.CODEC_OPUS) {
+            a_idx = si
+        }
+    }
+    if v_idx < 0 && a_idx < 0 {
+        so_close_mmap_quiet($&m)
+        << false
+    }
+
+    $v_codec := live.CODEC_H264
+    $v_num := 1
+    $v_den := 90000
+    $v_len := 0
+    if v_idx >= 0 {
+        vs := &info.streams[v_idx]
+        if vs.codec == media.CODEC_HEVC { v_codec = live.CODEC_HEVC }
+        if vs.timebase.num > 0 { v_num = vs.timebase.num }
+        if vs.timebase.den > 0 { v_den = vs.timebase.den }
+        v_len = vs.samples.len
+        if vs.extradata.len > 0 {
+            vsp := live.LivePacket{
+                kind: live.PKT_VIDEO, codec: v_codec, is_key: true, is_seq_header: true,
+                dts_ms: *base_dts_ms, cts_ms: 0, data: live.clone_bytes(&vs.extradata)
+            }
+            hub.publish_packet(*key + "", &vsp)
+            if write_hls { _ := hls_w.feed_packet(&vsp) }
+        }
+    }
+    $a_codec := live.CODEC_AAC
+    $a_num := 1
+    $a_den := 48000
+    $a_len := 0
+    if a_idx >= 0 {
+        aus := &info.streams[a_idx]
+        if aus.codec == media.CODEC_OPUS { a_codec = live.CODEC_OPUS }
+        if aus.timebase.num > 0 { a_num = aus.timebase.num }
+        if aus.timebase.den > 0 { a_den = aus.timebase.den }
+        a_len = aus.samples.len
+        if aus.extradata.len > 0 {
+            asp := live.LivePacket{
+                kind: live.PKT_AUDIO, codec: a_codec, is_key: true, is_seq_header: true,
+                dts_ms: *base_dts_ms, cts_ms: 0, data: live.clone_bytes(&aus.extradata)
+            }
+            hub.publish_packet(*key + "", &asp)
+            if write_hls { _ := hls_w.feed_packet(&asp) }
+        }
+    }
+
+    hub.update_playout_progress(*key + "", idx, *fpath + "", playlist.len, played, true)
+    _ := hub.inject_cue(*key + "", "item", "item_" + strconv.itoa(played), 0.0, *fpath + "")
+
+    $vi := 0
+    $ai := 0
+    $vd := v_den
+    if vd <= 0 { vd = 90000 }
+    $ad := a_den
+    if ad <= 0 { ad = 48000 }
+    $v_base_dts := -1
+    if v_idx >= 0 && v_len > 0 {
+        v_base_dts = (info.streams[v_idx].samples[0].dts * v_num * 1000) / vd
+    }
+    $a_base_dts := -1
+    if a_idx >= 0 && a_len > 0 {
+        a_base_dts = (info.streams[a_idx].samples[0].dts * a_num * 1000) / ad
+    }
+    $item_base_dts := 0
+    if v_base_dts >= 0 && a_base_dts >= 0 {
+        item_base_dts = v_base_dts
+        if a_base_dts < item_base_dts { item_base_dts = a_base_dts }
+    } else if v_base_dts >= 0 {
+        item_base_dts = v_base_dts
+    } else if a_base_dts >= 0 {
+        item_base_dts = a_base_dts
+    }
+    item_start_wall := live.now_ms()
+    $pkt_cnt := 0
+
+    while vi < v_len || ai < a_len {
+        if hub.is_playout_stopped(*key + "") || hub.is_kicked(*key + "", sess_id) || hub.is_forward_stopped("__shutdown_playout__") { <- }
+        if (pkt_cnt & 7) == 0 {
+            $added := []string{}
+            do_skip := hub.consume_playout_ctrl(*key + "", $&added)
+            for k in 0:added.len {
+                if added[k].len > 0 { playlist.push(added[k] + "") }
+            }
+            if do_skip { <- }
+        }
+        pkt_cnt += 1
+
+        $take_v := false
+        if vi < v_len && ai < a_len {
+            vsmp := info.streams[v_idx].samples[vi]
+            asmp := info.streams[a_idx].samples[ai]
+            vms := (vsmp.dts * v_num * 1000) / vd - item_base_dts
+            ams := (asmp.dts * a_num * 1000) / ad - item_base_dts
+            if vms <= ams { take_v = true }
+        } else if vi < v_len {
+            take_v = true
+        }
+
+        if take_v {
+            smp := info.streams[v_idx].samples[vi]
+            vi += 1
+            $local_dts := (smp.dts * v_num * 1000) / vd - item_base_dts
+            if local_dts < 0 { local_dts = 0 }
+            $cts := ((smp.pts - smp.dts) * v_num * 1000) / vd
+            if cts < 0 { cts = 0 }
+            if playout_wait_or_skip(hub, key, sess_id, item_start_wall + local_dts, playlist) { <- }
+            $out_dts := *base_dts_ms + local_dts
+            if *last_dts_ms >= 0 && out_dts < *last_dts_ms { out_dts = *last_dts_ms }
+            *last_dts_ms = out_dts
+            raw := m.read_bytes(smp.offset, smp.size) >>> (e) {
+                _ := e.msg()
+                <-
+            }
+            vp := live.LivePacket{
+                kind: live.PKT_VIDEO, codec: v_codec, is_key: smp.is_key, is_seq_header: false,
+                dts_ms: out_dts, cts_ms: cts, data: raw
+            }
+            hub.publish_packet(*key + "", &vp)
+            if write_hls { _ := hls_w.feed_packet(&vp) }
+        } else {
+            smp := info.streams[a_idx].samples[ai]
+            ai += 1
+            $local_dts := (smp.dts * a_num * 1000) / ad - item_base_dts
+            if local_dts < 0 { local_dts = 0 }
+            if playout_wait_or_skip(hub, key, sess_id, item_start_wall + local_dts, playlist) { <- }
+            $out_dts := *base_dts_ms + local_dts
+            if *last_dts_ms >= 0 && out_dts < *last_dts_ms { out_dts = *last_dts_ms }
+            *last_dts_ms = out_dts
+            raw := m.read_bytes(smp.offset, smp.size) >>> (e) {
+                _ := e.msg()
+                <-
+            }
+            ap := live.LivePacket{
+                kind: live.PKT_AUDIO, codec: a_codec, is_key: true, is_seq_header: false,
+                dts_ms: out_dts, cts_ms: 0, data: raw
+            }
+            hub.publish_packet(*key + "", &ap)
+            if write_hls { _ := hls_w.feed_packet(&ap) }
+        }
+    }
+
+    so_close_mmap_quiet($&m)
+    *base_dts_ms = *last_dts_ms + 33
+    if *base_dts_ms <= *last_dts_ms { *base_dts_ms = *last_dts_ms + 1 }
+    << true
+}
+
 fn gateway_playout_worker(hub live.LiveHub, req live.DynamicPlayoutReq, env GatewayPullEnv) {
     key := req.key + ""
     $playlist := []string{}
@@ -1057,11 +1283,13 @@ fn gateway_playout_worker(hub live.LiveHub, req live.DynamicPlayoutReq, env Gate
     if playlist.len == 0 { << }
 
     sess_id := hub.publish_start_session(key + "")
-    $hls_w := live.new_rolling_hls(env.out_dir + "/" + key + "_hls", env.hls_win, !env.dvr, false)
-    if env.write_hls {
-        hdir := env.out_dir + "/" + key + "_hls"
-        pull_mkdir_quiet(hdir + "")
-        hls_w = pull_make_hls_writer(hdir + "", env.hls_win, env.llhls, env.part_ms, env.dvr, env.dash, env.hls_enc, env.hls_key + "")
+    safe_po_k := live.sanitize_stream_key(&key)
+    pohls_name := safe_po_k + "_hls"
+    hdir_po := live.resolve_confined_path(&env.out_dir, &pohls_name)
+    $hls_w := live.new_rolling_hls(hdir_po + "", env.hls_win, !env.dvr, false)
+    if env.write_hls && hdir_po.len > 0 {
+        pull_mkdir_quiet(hdir_po + "")
+        hls_w = pull_make_hls_writer(hdir_po + "", env.hls_win, env.llhls, env.part_ms, env.dvr, env.dash, env.hls_enc, env.hls_key + "")
     }
     if env.verbose {
         println("xum serve --playout: linear FAST channel '" + key + "' (" + strconv.itoa(playlist.len) + " items)")
@@ -1088,41 +1316,7 @@ fn gateway_playout_worker(hub live.LiveHub, req live.DynamicPlayoutReq, env Gate
             }
         }
         fpath := playlist[idx] + ""
-        $open_ok := true
-        $m := mmap.open(fpath + "") >>> (e) {
-            _ := e.msg()
-            open_ok = false
-            consec_err += 1
-            idx += 1
-            ->
-        }
-        if !open_ok {
-            if consec_err >= playlist.len { <- }
-            time.sleep(100 * 1000000)
-            ->
-        }
-        info := mp4.parse(&m, fpath + "") >>> (e) {
-            _ := e.msg()
-            so_close_mmap_quiet($&m)
-            consec_err += 1
-            idx += 1
-            if consec_err >= playlist.len { <- }
-            time.sleep(100 * 1000000)
-            ->
-        }
-
-        $v_idx := -1
-        $a_idx := -1
-        for si in 0:info.streams.len {
-            st := &info.streams[si]
-            if v_idx < 0 && st.kind == media.TRACK_VIDEO && (st.codec == media.CODEC_H264 || st.codec == media.CODEC_HEVC) {
-                v_idx = si
-            } else if a_idx < 0 && st.kind == media.TRACK_AUDIO && (st.codec == media.CODEC_AAC || st.codec == media.CODEC_OPUS) {
-                a_idx = si
-            }
-        }
-        if v_idx < 0 && a_idx < 0 {
-            so_close_mmap_quiet($&m)
+        if !playout_stream_one_item(&hub, &key, sess_id, idx, played, &fpath, env.write_hls, $&hls_w, $&playlist, $&base_dts_ms, $&last_dts_ms) {
             consec_err += 1
             idx += 1
             if consec_err >= playlist.len { <- }
@@ -1130,196 +1324,7 @@ fn gateway_playout_worker(hub live.LiveHub, req live.DynamicPlayoutReq, env Gate
             ->
         }
         consec_err = 0
-
-        $v_codec := live.CODEC_H264
-        $v_num := 1
-        $v_den := 90000
-        $v_len := 0
-        if v_idx >= 0 {
-            vs := &info.streams[v_idx]
-            if vs.codec == media.CODEC_HEVC { v_codec = live.CODEC_HEVC }
-            if vs.timebase.num > 0 { v_num = vs.timebase.num }
-            if vs.timebase.den > 0 { v_den = vs.timebase.den }
-            v_len = vs.samples.len
-            if vs.extradata.len > 0 {
-                vseq_dts := base_dts_ms
-                vsp := live.LivePacket{
-                    kind: live.PKT_VIDEO, codec: v_codec, is_key: true, is_seq_header: true,
-                    dts_ms: vseq_dts, cts_ms: 0, data: live.clone_bytes(&vs.extradata)
-                }
-                hub.publish_packet(key + "", &vsp)
-                if env.write_hls { _ := hls_w.feed_packet(&vsp) }
-            }
-        }
-        $a_codec := live.CODEC_AAC
-        $a_num := 1
-        $a_den := 48000
-        $a_len := 0
-        if a_idx >= 0 {
-            aus := &info.streams[a_idx]
-            if aus.codec == media.CODEC_OPUS { a_codec = live.CODEC_OPUS }
-            if aus.timebase.num > 0 { a_num = aus.timebase.num }
-            if aus.timebase.den > 0 { a_den = aus.timebase.den }
-            a_len = aus.samples.len
-            if aus.extradata.len > 0 {
-                aseq_dts := base_dts_ms
-                asp := live.LivePacket{
-                    kind: live.PKT_AUDIO, codec: a_codec, is_key: true, is_seq_header: true,
-                    dts_ms: aseq_dts, cts_ms: 0, data: live.clone_bytes(&aus.extradata)
-                }
-                hub.publish_packet(key + "", &asp)
-                if env.write_hls { _ := hls_w.feed_packet(&asp) }
-            }
-        }
-
-        hub.update_playout_progress(key + "", idx, fpath + "", playlist.len, played, true)
-        _ := hub.inject_cue(key + "", "item", "item_" + strconv.itoa(played), 0.0, fpath + "")
-
-        $vi := 0
-        $ai := 0
-        $vd := v_den
-        if vd <= 0 { vd = 90000 }
-        $ad := a_den
-        if ad <= 0 { ad = 48000 }
-        $v_base_dts := -1
-        if v_idx >= 0 && v_len > 0 {
-            v_base_dts = (info.streams[v_idx].samples[0].dts * v_num * 1000) / vd
-        }
-        $a_base_dts := -1
-        if a_idx >= 0 && a_len > 0 {
-            a_base_dts = (info.streams[a_idx].samples[0].dts * a_num * 1000) / ad
-        }
-        $item_base_dts := 0
-        if v_base_dts >= 0 && a_base_dts >= 0 {
-            item_base_dts = v_base_dts
-            if a_base_dts < item_base_dts { item_base_dts = a_base_dts }
-        } else if v_base_dts >= 0 {
-            item_base_dts = v_base_dts
-        } else if a_base_dts >= 0 {
-            item_base_dts = a_base_dts
-        }
-        item_start_wall := live.now_ms()
-        $item_max_local_ms := 0
-        $pkt_cnt := 0
-        $skip_item := false
-
-        while vi < v_len || ai < a_len {
-            if hub.is_playout_stopped(key + "") || hub.is_kicked(key + "", sess_id) || hub.is_forward_stopped("__shutdown_playout__") { <- }
-            if (pkt_cnt & 7) == 0 {
-                $added := []string{}
-                if hub.consume_playout_ctrl(key + "", $&added) {
-                    for k in 0:added.len {
-                        if added[k].len > 0 { playlist.push(added[k] + "") }
-                    }
-                    skip_item = true
-                    <-
-                }
-                for k in 0:added.len {
-                    if added[k].len > 0 { playlist.push(added[k] + "") }
-                }
-            }
-            pkt_cnt += 1
-
-            $take_v := false
-            if vi < v_len && ai < a_len {
-                vsmp := info.streams[v_idx].samples[vi]
-                asmp := info.streams[a_idx].samples[ai]
-                vms := (vsmp.dts * v_num * 1000) / vd - item_base_dts
-                ams := (asmp.dts * a_num * 1000) / ad - item_base_dts
-                if vms <= ams { take_v = true }
-            } else if vi < v_len {
-                take_v = true
-            }
-
-            if take_v {
-                smp := info.streams[v_idx].samples[vi]
-                vi += 1
-                $local_dts := (smp.dts * v_num * 1000) / vd - item_base_dts
-                if local_dts < 0 { local_dts = 0 }
-                $cts := ((smp.pts - smp.dts) * v_num * 1000) / vd
-                if cts < 0 { cts = 0 }
-                if local_dts > item_max_local_ms { item_max_local_ms = local_dts }
-
-                target_wall := item_start_wall + local_dts
-                while live.now_ms() < target_wall {
-                    if hub.is_playout_stopped(key + "") || hub.is_kicked(key + "", sess_id) { <- }
-                    $added_w := []string{}
-                    if hub.consume_playout_ctrl(key + "", $&added_w) {
-                        for k in 0:added_w.len {
-                            if added_w[k].len > 0 { playlist.push(added_w[k] + "") }
-                        }
-                        skip_item = true
-                        <-
-                    }
-                    for k in 0:added_w.len {
-                        if added_w[k].len > 0 { playlist.push(added_w[k] + "") }
-                    }
-                    $rem := target_wall - live.now_ms()
-                    if rem > 30 { rem = 30 }
-                    if rem > 0 { time.sleep(rem * 1000000) }
-                }
-                if skip_item || hub.is_playout_stopped(key + "") || hub.is_kicked(key + "", sess_id) { <- }
-
-                $out_dts := base_dts_ms + local_dts
-                if last_dts_ms >= 0 && out_dts < last_dts_ms { out_dts = last_dts_ms }
-                last_dts_ms = out_dts
-                raw := m.read_bytes(smp.offset, smp.size) >>> (e) {
-                    _ := e.msg()
-                    <-
-                }
-                vp := live.LivePacket{
-                    kind: live.PKT_VIDEO, codec: v_codec, is_key: smp.is_key, is_seq_header: false,
-                    dts_ms: out_dts, cts_ms: cts, data: raw
-                }
-                hub.publish_packet(key + "", &vp)
-                if env.write_hls { _ := hls_w.feed_packet(&vp) }
-            } else {
-                smp := info.streams[a_idx].samples[ai]
-                ai += 1
-                $local_dts := (smp.dts * a_num * 1000) / ad - item_base_dts
-                if local_dts < 0 { local_dts = 0 }
-                if local_dts > item_max_local_ms { item_max_local_ms = local_dts }
-
-                target_wall := item_start_wall + local_dts
-                while live.now_ms() < target_wall {
-                    if hub.is_playout_stopped(key + "") || hub.is_kicked(key + "", sess_id) { <- }
-                    $added_w := []string{}
-                    if hub.consume_playout_ctrl(key + "", $&added_w) {
-                        for k in 0:added_w.len {
-                            if added_w[k].len > 0 { playlist.push(added_w[k] + "") }
-                        }
-                        skip_item = true
-                        <-
-                    }
-                    for k in 0:added_w.len {
-                        if added_w[k].len > 0 { playlist.push(added_w[k] + "") }
-                    }
-                    $rem := target_wall - live.now_ms()
-                    if rem > 30 { rem = 30 }
-                    if rem > 0 { time.sleep(rem * 1000000) }
-                }
-                if skip_item || hub.is_playout_stopped(key + "") || hub.is_kicked(key + "", sess_id) { <- }
-
-                $out_dts := base_dts_ms + local_dts
-                if last_dts_ms >= 0 && out_dts < last_dts_ms { out_dts = last_dts_ms }
-                last_dts_ms = out_dts
-                raw := m.read_bytes(smp.offset, smp.size) >>> (e) {
-                    _ := e.msg()
-                    <-
-                }
-                ap := live.LivePacket{
-                    kind: live.PKT_AUDIO, codec: a_codec, is_key: true, is_seq_header: false,
-                    dts_ms: out_dts, cts_ms: 0, data: raw
-                }
-                hub.publish_packet(key + "", &ap)
-                if env.write_hls { _ := hls_w.feed_packet(&ap) }
-            }
-        }
-
-        so_close_mmap_quiet($&m)
         played += 1
-        base_dts_ms = last_dts_ms + 33
-        if base_dts_ms <= last_dts_ms { base_dts_ms = last_dts_ms + 1 }
         idx += 1
     }
 
@@ -1347,11 +1352,13 @@ fn gateway_overlay_worker(hub live.LiveHub, req live.DynamicOverlayReq, env Gate
     sub_id := sub.id
     logo := load_live_logo_rgba(req.logo_path + "")
 
-    $hls_w := live.new_rolling_hls(env.out_dir + "/" + req.output + "_hls", env.hls_win, !env.dvr, false)
-    if env.write_hls {
-        hdir := env.out_dir + "/" + req.output + "_hls"
-        pull_mkdir_quiet(hdir + "")
-        hls_w = pull_make_hls_writer(hdir + "", env.hls_win, env.llhls, env.part_ms, env.dvr, env.dash, env.hls_enc, env.hls_key + "")
+    safe_ov_k := live.sanitize_stream_key(&req.output)
+    ovhls_name := safe_ov_k + "_hls"
+    hdir_ov := live.resolve_confined_path(&env.out_dir, &ovhls_name)
+    $hls_w := live.new_rolling_hls(hdir_ov + "", env.hls_win, !env.dvr, false)
+    if env.write_hls && hdir_ov.len > 0 {
+        pull_mkdir_quiet(hdir_ov + "")
+        hls_w = pull_make_hls_writer(hdir_ov + "", env.hls_win, env.llhls, env.part_ms, env.dvr, env.dash, env.hls_enc, env.hls_key + "")
     }
     if env.verbose {
         println("xum serve --overlay: '" + req.output + "' <- '" + req.source + "' (" + strconv.itoa(w) + "x" + strconv.itoa(h) + ")")
@@ -1385,21 +1392,8 @@ fn gateway_overlay_worker(hub live.LiveHub, req live.DynamicOverlayReq, env Gate
         }
         if pkt.kind != live.PKT_VIDEO { -> }
         if pkt.is_seq_header {
-            $cid := 1
-            if pkt.codec == live.CODEC_HEVC { cid = 2 }
-            else if pkt.codec == live.CODEC_AV1 { cid = 3 }
-            $mst := media.empty_stream(1)
-            if cid == 1 && pkt.data.len >= 7 {
-                bitstream.parse_avcc(&pkt.data, $&mst)
-            } else if cid == 2 && pkt.data.len >= 23 {
-                bitstream.parse_hvcc(&pkt.data, $&mst)
-            }
-            $sw := mst.width
-            $sh := mst.height
-            if sw <= 0 { sw = 320 }
-            if sh <= 0 { sh = 180 }
             dec.close()
-            dec = hw.open_portable_video_decoder(cid, sw, sh, &pkt.data, w, h) >>> (e) {
+            dec = open_live_decoder_from_seq(&pkt, w, h) >>> (e) {
                 _ := e.msg()
                 <-
             }
@@ -1430,53 +1424,13 @@ fn gateway_overlay_worker(hub live.LiveHub, req live.DynamicOverlayReq, env Gate
                 }
             }
             _ := enc.feed_rgba(&rgba, fpts, 40)
-            while true {
-                ep := enc.pop_packet()
-                if !ep.valid { <- }
-                if !seq_sent {
-                    ed := enc.extradata()
-                    if ed.len > 0 {
-                        sp := live.LivePacket{
-                            kind: live.PKT_VIDEO, codec: live.CODEC_H264, is_key: true, is_seq_header: true,
-                            dts_ms: 0, cts_ms: 0, data: live.clone_bytes(&ed)
-                        }
-                        hub.publish_packet(req.output + "", &sp)
-                        if env.write_hls { _ := hls_w.feed_packet(&sp) }
-                        seq_sent = true
-                    }
-                }
-                $dts := ep.dts
-                if last_dts >= 0 && dts <= last_dts { dts = last_dts + 1 }
-                last_dts = dts
-                $cts := ep.pts - ep.dts
-                if cts < 0 { cts = 0 }
-                vp := live.LivePacket{
-                    kind: live.PKT_VIDEO, codec: live.CODEC_H264, is_key: ep.is_key, is_seq_header: false,
-                    dts_ms: dts, cts_ms: cts, data: normalize_avcc_sample(&ep.data)
-                }
-                hub.publish_packet(req.output + "", &vp)
-                if env.write_hls { _ := hls_w.feed_packet(&vp) }
-            }
+            drain_live_h264_enc_packets(&hub, $&enc, &req.output, env.write_hls, $&hls_w, $&seq_sent, $&last_dts)
         }
     }
 
     _ := dec.flush()
     _ := enc.flush()
-    while true {
-        ep := enc.pop_packet()
-        if !ep.valid { <- }
-        $dts := ep.dts
-        if last_dts >= 0 && dts <= last_dts { dts = last_dts + 1 }
-        last_dts = dts
-        $cts := ep.pts - ep.dts
-        if cts < 0 { cts = 0 }
-        vp := live.LivePacket{
-            kind: live.PKT_VIDEO, codec: live.CODEC_H264, is_key: ep.is_key, is_seq_header: false,
-            dts_ms: dts, cts_ms: cts, data: normalize_avcc_sample(&ep.data)
-        }
-        hub.publish_packet(req.output + "", &vp)
-        if env.write_hls { _ := hls_w.feed_packet(&vp) }
-    }
+    drain_live_h264_enc_packets(&hub, $&enc, &req.output, env.write_hls, $&hls_w, $&seq_sent, $&last_dts)
     dec.close()
     enc.close()
     if env.write_hls { _ := hls_w.finish() }
@@ -1508,11 +1462,13 @@ fn gateway_audio_fx_worker(hub live.LiveHub, req live.DynamicAudioFxReq, env Gat
         bgm_frames = wa.samples_f32.len / wch
     }
 
-    $hls_w := live.new_rolling_hls(env.out_dir + "/" + req.output + "_hls", env.hls_win, !env.dvr, false)
-    if env.write_hls {
-        hdir := env.out_dir + "/" + req.output + "_hls"
-        pull_mkdir_quiet(hdir + "")
-        hls_w = pull_make_hls_writer(hdir + "", env.hls_win, env.llhls, env.part_ms, env.dvr, env.dash, env.hls_enc, env.hls_key + "")
+    safe_afx_k := live.sanitize_stream_key(&req.output)
+    afxhls_name := safe_afx_k + "_hls"
+    hdir_afx := live.resolve_confined_path(&env.out_dir, &afxhls_name)
+    $hls_w := live.new_rolling_hls(hdir_afx + "", env.hls_win, !env.dvr, false)
+    if env.write_hls && hdir_afx.len > 0 {
+        pull_mkdir_quiet(hdir_afx + "")
+        hls_w = pull_make_hls_writer(hdir_afx + "", env.hls_win, env.llhls, env.part_ms, env.dvr, env.dash, env.hls_enc, env.hls_key + "")
     }
     if env.verbose {
         println("xum serve --audio-fx: '" + req.output + "' <- '" + req.source + "' (gain=" + strconv.itoa(req.gain_db) + "dB)")
@@ -2042,11 +1998,13 @@ fn gateway_vfx_worker(hub live.LiveHub, req live.DynamicVfxReq, env GatewayPullE
     sub := hub.subscribe(req.source + "", 256)
     sub_id := sub.id
 
-    $hls_w := live.new_rolling_hls(env.out_dir + "/" + req.output + "_hls", env.hls_win, !env.dvr, false)
-    if env.write_hls {
-        hdir := env.out_dir + "/" + req.output + "_hls"
-        pull_mkdir_quiet(hdir + "")
-        hls_w = pull_make_hls_writer(hdir + "", env.hls_win, env.llhls, env.part_ms, env.dvr, env.dash, env.hls_enc, env.hls_key + "")
+    safe_vfx_k := live.sanitize_stream_key(&req.output)
+    vfxhls_name := safe_vfx_k + "_hls"
+    hdir_vfx := live.resolve_confined_path(&env.out_dir, &vfxhls_name)
+    $hls_w := live.new_rolling_hls(hdir_vfx + "", env.hls_win, !env.dvr, false)
+    if env.write_hls && hdir_vfx.len > 0 {
+        pull_mkdir_quiet(hdir_vfx + "")
+        hls_w = pull_make_hls_writer(hdir_vfx + "", env.hls_win, env.llhls, env.part_ms, env.dvr, env.dash, env.hls_enc, env.hls_key + "")
     }
     if env.verbose {
         println("xum serve --vfx: '" + req.output + "' <- '" + req.source + "' effect=" + req.effect)

@@ -254,7 +254,7 @@ pub fn detect_anomalies(opts &AnomalyOptions) AnomalyReport {
         >> errors.new("xum anomalies: no video decoder available")
     }
 
-    $src := detect.open_muxable_source(opts.input_path + "", opts.input_path + ".xum_anom") >>>
+    $src := detect.open_muxable_source(opts.input_path + "", "") >>>
     info := &src.info
     $vidx := -1
     for i in 0:info.streams.len {

@@ -151,9 +151,8 @@ pub fn analyze_key_pcm(pcm &[]f32, sr int, ch int, tuning_hz f64, max_sec f64, i
             ffi.memcpy(ffi.f32_mut_ptr($&mono), ffi.f32_ptr(pcm), use_frames * 4)
         }
     } else {
-        half_f := f32(0.5)
         for i in 0:use_frames {
-            mono[i] = (pcm[i * ch] + pcm[i * ch + 1]) * half_f
+            mono[i] = loudness.downmix_frame_mono_f32(pcm, i * ch, ch)
         }
     }
 
@@ -357,6 +356,6 @@ pub fn run_key(opts &KeyOptions) KeyReport {
     if opts.input_path.len == 0 {
         >> errors.new("xum key: requires <input audio/video>")
     }
-    dec := loudness.decode_file_audio_f32(opts.input_path + "") >>>
+    dec := loudness.decode_file_audio_range_f32(opts.input_path + "", 0.0, opts.max_sec) >>>
     << analyze_key_pcm(&dec.pcm, dec.sample_rate, dec.channels, opts.tuning_hz, opts.max_sec, opts.input_path + "")
 }

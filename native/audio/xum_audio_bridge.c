@@ -8,6 +8,18 @@
   #include <AudioToolbox/AudioToolbox.h>
 #endif
 
+#if XUM_OS_WINDOWS
+  #ifndef COBJMACROS
+    #define COBJMACROS
+  #endif
+  #include <objbase.h>
+  #include <mfapi.h>
+  #include <mftransform.h>
+  #include <mfidl.h>
+  #include <mferror.h>
+  #include <mmreg.h>
+#endif
+
 #include <errno.h>
 #include <limits.h>
 #include <stdint.h>
@@ -384,6 +396,16 @@ typedef struct {
     int32_t src_sr;
     int32_t actual_sr;
     int av_flushing;
+#if XUM_OS_WINDOWS
+    // Windows Media Foundation AAC decoder MFT (zero external DLLs on Win10/11)
+    IMFTransform *mf_mft;
+    int32_t mf_actual_sr;
+    int32_t mf_actual_ch;
+    int mf_is_float;
+    int mf_provides_samples;
+    uint32_t mf_out_min_bytes;
+    int mf_draining;
+#endif
     float *resample_tmp;
     int32_t resample_cap;
     float *dec_scratch;
@@ -420,6 +442,250 @@ static OSStatus aac_input_proc(AudioConverterRef inConv, UInt32 *ioNumPackets,
         *outDataPacketDesc = &d->cur_desc;
     }
     return noErr;
+}
+#endif
+
+#if XUM_OS_WINDOWS
+static const GUID kCLSID_CMSAACDecMFT = {
+    0x32d186a7, 0x218f, 0x4c75, { 0x88, 0x76, 0xdd, 0x77, 0x27, 0x3a, 0x89, 0x99 }
+};
+static xum_once_t g_mf_once = XUM_ONCE_INIT;
+static int g_mf_ready = 0;
+static _Thread_local int t_audio_com_mta_ok = 0;
+
+static void mf_audio_ensure_com_mta(void) {
+    if (t_audio_com_mta_ok) return;
+    HRESULT hr = CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    if (hr == S_OK || hr == S_FALSE || hr == RPC_E_CHANGED_MODE) {
+        t_audio_com_mta_ok = 1;
+    }
+}
+
+static void init_mf_once(void) {
+    mf_audio_ensure_com_mta();
+    HRESULT mhr = MFStartup(MF_VERSION, MFSTARTUP_LITE);
+    if (SUCCEEDED(mhr)) {
+        g_mf_ready = 1;
+    }
+}
+
+static size_t mf_aac_build_userdata(uint8_t *dst, size_t cap, int sr, int ch,
+                                    const uint8_t *extradata, int64_t extra_len) {
+    if (!dst || cap < 14) return 0;
+    /* 12-byte HEAACWAVEINFO prefix: wPayloadType=0, wAudioProfileLevelIndication=0x00fe,
+       wStructType=0, wReserved1=0, dwReserved2=0 */
+    memset(dst, 0, 12);
+    dst[2] = 0xfe;
+    dst[3] = 0x00;
+    if (extradata && extra_len > 0 && extra_len <= 48 && (size_t)(12 + extra_len) <= cap) {
+        memcpy(dst + 12, extradata, (size_t)extra_len);
+        return (size_t)(12 + extra_len);
+    }
+    static const int kSrTable[13] = {
+        96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350
+    };
+    int sr_idx = 3; /* default 48000 Hz */
+    for (int i = 0; i < 13; i++) {
+        if (kSrTable[i] == sr) { sr_idx = i; break; }
+    }
+    int asc_ch = (ch >= 1 && ch <= 7) ? ch : 2;
+    uint16_t asc = (uint16_t)((2u << 11) | ((uint32_t)sr_idx << 7) | ((uint32_t)asc_ch << 3));
+    dst[12] = (uint8_t)((asc >> 8) & 0xffu);
+    dst[13] = (uint8_t)(asc & 0xffu);
+    return 14;
+}
+
+static int mf_aac_configure_output(XumAudioDecoder *d) {
+    if (!d || !d->mf_mft) return -1;
+    IMFMediaType *chosen_mt = NULL;
+    IMFMediaType *pcm_mt = NULL;
+    int chosen_float = 0;
+    for (DWORD idx = 0; ; idx++) {
+        IMFMediaType *mt = NULL;
+        HRESULT hr = IMFTransform_GetOutputAvailableType(d->mf_mft, 0, idx, &mt);
+        if (hr == MF_E_NO_MORE_TYPES || FAILED(hr) || !mt) break;
+        GUID sub;
+        memset(&sub, 0, sizeof(sub));
+        if (SUCCEEDED(IMFMediaType_GetGUID(mt, &MF_MT_SUBTYPE, &sub))) {
+            if (IsEqualGUID(&sub, &MFAudioFormat_Float)) {
+                chosen_mt = mt;
+                chosen_float = 1;
+                break;
+            }
+            if (!pcm_mt && IsEqualGUID(&sub, &MFAudioFormat_PCM)) {
+                UINT32 bits = 0;
+                if (SUCCEEDED(IMFMediaType_GetUINT32(mt, &MF_MT_AUDIO_BITS_PER_SAMPLE, &bits)) && bits == 16) {
+                    pcm_mt = mt;
+                    continue;
+                }
+            }
+        }
+        IMFMediaType_Release(mt);
+    }
+    if (!chosen_mt && pcm_mt) {
+        chosen_mt = pcm_mt;
+        pcm_mt = NULL;
+        chosen_float = 0;
+    }
+    if (pcm_mt) IMFMediaType_Release(pcm_mt);
+    if (!chosen_mt) return -1;
+
+    HRESULT hr = IMFTransform_SetOutputType(d->mf_mft, 0, chosen_mt, 0);
+    if (FAILED(hr)) {
+        IMFMediaType_Release(chosen_mt);
+        return -1;
+    }
+    UINT32 osr = 0, och = 0;
+    if (SUCCEEDED(IMFMediaType_GetUINT32(chosen_mt, &MF_MT_AUDIO_SAMPLES_PER_SECOND, &osr)) && osr > 0) {
+        d->mf_actual_sr = (int32_t)osr;
+    } else {
+        d->mf_actual_sr = (d->src_sr > 0) ? d->src_sr : 48000;
+    }
+    if (SUCCEEDED(IMFMediaType_GetUINT32(chosen_mt, &MF_MT_AUDIO_NUM_CHANNELS, &och)) && och > 0 && och <= 64) {
+        d->mf_actual_ch = (int32_t)och;
+    } else {
+        d->mf_actual_ch = d->channels;
+    }
+    d->mf_is_float = chosen_float;
+    IMFMediaType_Release(chosen_mt);
+
+    MFT_OUTPUT_STREAM_INFO info;
+    memset(&info, 0, sizeof(info));
+    if (SUCCEEDED(IMFTransform_GetOutputStreamInfo(d->mf_mft, 0, &info))) {
+        d->mf_provides_samples = (info.dwFlags & MFT_OUTPUT_STREAM_PROVIDES_SAMPLES) ? 1 : 0;
+        d->mf_out_min_bytes = (uint32_t)info.cbSize;
+    } else {
+        d->mf_provides_samples = 0;
+        d->mf_out_min_bytes = 32768u;
+    }
+    return 0;
+}
+
+static void adec_pend_push(XumAudioDecoder *d, const float *src_inter, int64_t n_frames);
+
+static void mf_aac_drain_output(XumAudioDecoder *d, float *dst_inter, int64_t max_frames, int64_t *total_frames) {
+    if (!d || !d->mf_mft || !total_frames) return;
+    for (;;) {
+        MFT_OUTPUT_DATA_BUFFER odb;
+        memset(&odb, 0, sizeof(odb));
+        IMFSample *tmp_samp = NULL;
+        if (!d->mf_provides_samples) {
+            IMFMediaBuffer *mb = NULL;
+            DWORD buf_sz = (d->mf_out_min_bytes > 32768u) ? d->mf_out_min_bytes : 32768u;
+            if (FAILED(MFCreateSample(&tmp_samp)) || !tmp_samp) break;
+            if (FAILED(MFCreateMemoryBuffer(buf_sz, &mb)) || !mb) {
+                IMFSample_Release(tmp_samp);
+                break;
+            }
+            IMFSample_AddBuffer(tmp_samp, mb);
+            IMFMediaBuffer_Release(mb);
+            odb.pSample = tmp_samp;
+        }
+        DWORD status = 0;
+        HRESULT hr = IMFTransform_ProcessOutput(d->mf_mft, 0, 1, &odb, &status);
+        if (hr == MF_E_TRANSFORM_STREAM_CHANGE) {
+            if (tmp_samp) IMFSample_Release(tmp_samp);
+            if (odb.pEvents) IMFCollection_Release(odb.pEvents);
+            if (mf_aac_configure_output(d) != 0) break;
+            continue;
+        }
+        if (hr == MF_E_TRANSFORM_NEED_MORE_INPUT || FAILED(hr)) {
+            if (tmp_samp) IMFSample_Release(tmp_samp);
+            if (odb.pEvents) IMFCollection_Release(odb.pEvents);
+            break;
+        }
+        if (odb.pEvents) IMFCollection_Release(odb.pEvents);
+        IMFSample *out_samp = odb.pSample;
+        if (!out_samp) {
+            if (tmp_samp) IMFSample_Release(tmp_samp);
+            break;
+        }
+        IMFMediaBuffer *cbuf = NULL;
+        if (SUCCEEDED(IMFSample_ConvertToContiguousBuffer(out_samp, &cbuf)) && cbuf) {
+            BYTE *ptr = NULL;
+            DWORD max_len = 0, cur_len = 0;
+            if (SUCCEEDED(IMFMediaBuffer_Lock(cbuf, &ptr, &max_len, &cur_len)) && ptr && cur_len > 0) {
+                int32_t actual_ch = (d->mf_actual_ch > 0 && d->mf_actual_ch <= 64) ? d->mf_actual_ch : d->channels;
+                int32_t actual_sr = (d->mf_actual_sr > 0) ? d->mf_actual_sr : ((d->src_sr > 0) ? d->src_sr : d->out_sr);
+                int32_t ch = d->channels;
+                int32_t bps = d->mf_is_float ? 4 : 2;
+                int64_t nb = (int64_t)cur_len / (int64_t)(actual_ch * bps);
+                if (nb > 0) {
+                    int32_t need_floats = (int32_t)(nb * ch);
+                    if (need_floats > d->resample_cap) {
+                        float *nt = (float *)realloc(d->resample_tmp, (size_t)need_floats * sizeof(float));
+                        if (nt) { d->resample_tmp = nt; d->resample_cap = need_floats; }
+                    }
+                    if (d->resample_tmp && d->resample_cap >= need_floats) {
+                        float *inter = d->resample_tmp;
+                        if (d->mf_is_float) {
+                            const float *fsrc = (const float *)ptr;
+                            if (actual_ch == ch) {
+                                memcpy(inter, fsrc, (size_t)(nb * ch) * sizeof(float));
+                            } else {
+                                for (int64_t i = 0; i < nb; i++) {
+                                    for (int32_t c = 0; c < ch; c++) {
+                                        int32_t sc = (c < actual_ch) ? c : (actual_ch - 1);
+                                        inter[i * ch + c] = fsrc[i * actual_ch + sc];
+                                    }
+                                }
+                            }
+                        } else {
+                            const int16_t *ssrc = (const int16_t *)ptr;
+                            const float scale = 1.0f / 32768.0f;
+                            for (int64_t i = 0; i < nb; i++) {
+                                for (int32_t c = 0; c < ch; c++) {
+                                    int32_t sc = (c < actual_ch) ? c : (actual_ch - 1);
+                                    inter[i * ch + c] = (float)ssrc[i * actual_ch + sc] * scale;
+                                }
+                            }
+                        }
+                        const float *emit = inter;
+                        int64_t emit_n = nb;
+                        if (actual_sr != d->out_sr) {
+                            int64_t out_n = (int64_t)((double)nb * (double)d->out_sr / (double)actual_sr + 0.5);
+                            if (out_n > 0) {
+                                int64_t need_rs = out_n * ch;
+                                if (need_rs > d->dec_scratch_cap) {
+                                    float *ns = (float *)realloc(d->dec_scratch, (size_t)need_rs * sizeof(float));
+                                    if (ns) { d->dec_scratch = ns; d->dec_scratch_cap = need_rs; }
+                                }
+                                if (d->dec_scratch && d->dec_scratch_cap >= need_rs) {
+                                    double step = (double)actual_sr / (double)d->out_sr;
+                                    for (int64_t i = 0; i < out_n; i++) {
+                                        double pos = (double)i * step;
+                                        int64_t i0 = (int64_t)pos;
+                                        if (i0 >= nb - 1) i0 = nb - 1;
+                                        int64_t i1 = (i0 + 1 < nb) ? (i0 + 1) : i0;
+                                        float frac = (float)(pos - (double)i0);
+                                        for (int32_t c = 0; c < ch; c++) {
+                                            float v0 = inter[i0 * ch + c];
+                                            float v1 = inter[i1 * ch + c];
+                                            d->dec_scratch[i * ch + c] = v0 + (v1 - v0) * frac;
+                                        }
+                                    }
+                                    emit = d->dec_scratch;
+                                    emit_n = out_n;
+                                }
+                            }
+                        }
+                        int64_t rem = (*total_frames < max_frames) ? (max_frames - *total_frames) : 0;
+                        int64_t take = (dst_inter && rem > 0) ? ((emit_n < rem) ? emit_n : rem) : 0;
+                        if (take > 0) {
+                            memcpy(dst_inter + (size_t)(*total_frames * ch), emit, (size_t)(take * ch) * sizeof(float));
+                            *total_frames += take;
+                        }
+                        if (emit_n > take) {
+                            adec_pend_push(d, emit + (size_t)(take * ch), emit_n - take);
+                        }
+                    }
+                }
+                IMFMediaBuffer_Unlock(cbuf);
+            }
+            IMFMediaBuffer_Release(cbuf);
+        }
+        IMFSample_Release(out_samp);
+    }
 }
 #endif
 
@@ -502,6 +768,58 @@ XUM_EXPORT void *xum_adec_create(int64_t codec, int64_t src_sr, int64_t channels
         }
         free(d);
         /* AudioToolbox unavailable for this stream: fall through to libavcodec without poisoning global state */
+        }
+#elif XUM_OS_WINDOWS
+        mf_audio_ensure_com_mta();
+        xum_call_once(&g_mf_once, init_mf_once);
+        if (g_mf_ready) {
+            IMFTransform *mft = NULL;
+            HRESULT hr = CoCreateInstance(&kCLSID_CMSAACDecMFT, NULL, CLSCTX_INPROC_SERVER,
+                                          &IID_IMFTransform, (void **)&mft);
+            if (SUCCEEDED(hr) && mft) {
+                IMFMediaType *in_mt = NULL;
+                int ok = 0;
+                int use_sr = (src_sr > 0) ? (int)src_sr : 48000;
+                if (SUCCEEDED(MFCreateMediaType(&in_mt)) && in_mt) {
+                    uint8_t udata[64];
+                    size_t ulen = mf_aac_build_userdata(udata, sizeof(udata), use_sr, ch, extradata, extra_len);
+                    IMFMediaType_SetGUID(in_mt, &MF_MT_MAJOR_TYPE, &MFMediaType_Audio);
+                    IMFMediaType_SetGUID(in_mt, &MF_MT_SUBTYPE, &MFAudioFormat_AAC);
+                    IMFMediaType_SetUINT32(in_mt, &MF_MT_AUDIO_SAMPLES_PER_SECOND, (UINT32)use_sr);
+                    IMFMediaType_SetUINT32(in_mt, &MF_MT_AUDIO_NUM_CHANNELS, (UINT32)ch);
+                    IMFMediaType_SetUINT32(in_mt, &MF_MT_AUDIO_BITS_PER_SAMPLE, 16);
+                    IMFMediaType_SetUINT32(in_mt, &MF_MT_AAC_PAYLOAD_TYPE, 0);
+                    IMFMediaType_SetUINT32(in_mt, &MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION, 0x29);
+                    if (ulen > 0) {
+                        IMFMediaType_SetBlob(in_mt, &MF_MT_USER_DATA, udata, (UINT32)ulen);
+                    }
+                    HRESULT in_hr = IMFTransform_SetInputType(mft, 0, in_mt, 0);
+                    if (FAILED(in_hr)) {
+                        IMFMediaType_DeleteItem(in_mt, &MF_MT_AAC_AUDIO_PROFILE_LEVEL_INDICATION);
+                        in_hr = IMFTransform_SetInputType(mft, 0, in_mt, 0);
+                    }
+                    if (SUCCEEDED(in_hr)) {
+                        XumAudioDecoder *d = (XumAudioDecoder *)calloc(1, sizeof(XumAudioDecoder));
+                        if (d) {
+                            d->codec = XUM_ACODEC_AAC;
+                            d->out_sr = out_sr;
+                            d->channels = ch;
+                            d->src_sr = (int32_t)use_sr;
+                            d->mf_mft = mft;
+                            if (mf_aac_configure_output(d) == 0) {
+                                IMFTransform_ProcessMessage(mft, MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
+                                IMFTransform_ProcessMessage(mft, MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
+                                IMFMediaType_Release(in_mt);
+                                return (void *)d;
+                            }
+                            free(d);
+                        }
+                    }
+                    IMFMediaType_Release(in_mt);
+                }
+                if (!ok) IMFTransform_Release(mft);
+            }
+            /* Media Foundation unavailable for this stream: fall through to libavcodec */
         }
 #endif
     }
@@ -854,6 +1172,39 @@ XUM_EXPORT int64_t xum_adec_decode(void *handle, const uint8_t *pkt, int64_t pkt
         return total_frames;
     }
 #endif
+#if XUM_OS_WINDOWS
+    if (d->mf_mft) {
+        mf_audio_ensure_com_mta();
+        int64_t total_frames = adec_pend_pop(d, out_f32, max_frames);
+        if (pkt && pkt_len > 0) {
+            if (pkt_len > (int64_t)UINT32_MAX) return total_frames;
+            IMFSample *in_samp = NULL;
+            IMFMediaBuffer *mb = NULL;
+            if (SUCCEEDED(MFCreateSample(&in_samp)) && in_samp &&
+                SUCCEEDED(MFCreateMemoryBuffer((DWORD)pkt_len, &mb)) && mb) {
+                BYTE *ptr = NULL;
+                if (SUCCEEDED(IMFMediaBuffer_Lock(mb, &ptr, NULL, NULL)) && ptr) {
+                    memcpy(ptr, pkt, (size_t)pkt_len);
+                    IMFMediaBuffer_Unlock(mb);
+                    IMFMediaBuffer_SetCurrentLength(mb, (DWORD)pkt_len);
+                    IMFSample_AddBuffer(in_samp, mb);
+                    HRESULT hr = IMFTransform_ProcessInput(d->mf_mft, 0, in_samp, 0);
+                    for (int retry = 0; hr == MF_E_NOTACCEPTING && retry < 4; retry++) {
+                        mf_aac_drain_output(d, out_f32, max_frames, &total_frames);
+                        hr = IMFTransform_ProcessInput(d->mf_mft, 0, in_samp, 0);
+                    }
+                }
+            }
+            if (mb) IMFMediaBuffer_Release(mb);
+            if (in_samp) IMFSample_Release(in_samp);
+        } else if (!d->mf_draining) {
+            (void)IMFTransform_ProcessMessage(d->mf_mft, MFT_MESSAGE_COMMAND_DRAIN, 0);
+            d->mf_draining = 1;
+        }
+        mf_aac_drain_output(d, out_f32, max_frames, &total_frames);
+        return total_frames;
+    }
+#endif
     if (d->av_ctx) {
         int64_t total_frames = adec_pend_pop(d, out_f32, max_frames);
         if (pkt && pkt_len > 0) {
@@ -901,6 +1252,8 @@ XUM_EXPORT void xum_adec_destroy(void *handle) {
     if (!d) return;
 #ifdef __APPLE__
     if (d->conv) AudioConverterDispose(d->conv);
+#elif XUM_OS_WINDOWS
+    if (d->mf_mft) IMFTransform_Release(d->mf_mft);
 #endif
     if (d->av_pkt) g_av_aud.packet_free(&d->av_pkt);
     if (d->av_frame) g_av_aud.av_frame_free(&d->av_frame);

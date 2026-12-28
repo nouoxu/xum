@@ -927,21 +927,12 @@ fn prepare_concat_inputs(in_paths &[]string, merge_body &string, plan &FfPlan, t
     << seg_paths
 }
 
-fn run_dag_merge_step(step &DagExecStep, in_paths &[]string, out_path &string, plan &FfPlan, is_last bool, tmp_dir &string, tag string) int {
-    op := step.merge_op + ""
-    $merge_spec := op + ""
-    if step.merge_body.len > 0 { merge_spec = op + "=" + step.merge_body }
-    $mp := default_ff_plan()
-    parse_filter_complex(&merge_spec, $&mp)
-
-    $eff_out := out_path + ""
-    $post_dst := ""
-    has_color_p := plan.color_primaries > 0 || plan.color_trc > 0 || plan.color_matrix > 0 || plan.color_full_range >= 0
-    if is_last && (needs_final_container_remux(out_path, &plan.output_format, plan.is_fmp4, has_color_p) || plan_has_remux_meta(plan) || plan.max_file_size_bytes > 0) {
-        post_dst = out_path + ""
-        eff_out = platform.join_path(tmp_dir + "", "dag_merge_" + tag + ".mp4")
-    }
-
+fn dag_merge_video_ops(step &DagExecStep, op_in &string, merge_spec_in &string, mp &FfPlan, in_paths &[]string, eff_out_in &string, post_dst_in &string, plan &FfPlan, is_last bool, tmp_dir &string, tag_in &string) int {
+    op := *op_in + ""
+    merge_spec := *merge_spec_in + ""
+    eff_out := *eff_out_in + ""
+    post_dst := *post_dst_in + ""
+    tag := *tag_in + ""
     if op == "overlay" && in_paths.len >= 2 && has_image_ext(&in_paths[1]) {
         $sub := init_stage_plan(&in_paths[0], &eff_out, plan, is_last)
         sub.inputs.push(FfInput{
@@ -1022,7 +1013,17 @@ fn run_dag_merge_step(step &DagExecStep, in_paths &[]string, out_path &string, p
     } else if op == "concat" {
         cat_paths := prepare_concat_inputs(in_paths, &step.merge_body, plan, tmp_dir, tag + "") >>>
         _ := concat.concat_files(&cat_paths, eff_out + "") >>>
-    } else if op == "amix" || op == "amerge" || op == "join" || op == "sidechaincompress" {
+    }
+    << 0
+}
+
+fn dag_merge_audio_or_compose(step &DagExecStep, op_in &string, merge_spec_in &string, mp &FfPlan, in_paths &[]string, eff_out_in &string, post_dst_in &string, plan &FfPlan, is_last bool, tmp_dir &string, tag_in &string) int {
+    op := *op_in + ""
+    merge_spec := *merge_spec_in + ""
+    eff_out := *eff_out_in + ""
+    post_dst := *post_dst_in + ""
+    tag := *tag_in + ""
+    if op == "amix" || op == "amerge" || op == "join" || op == "sidechaincompress" {
         if in_paths.len < 2 {
             >> errors.new("xum --ffmpeg [dag]: audio merge requires >= 2 inputs")
         }
@@ -1106,6 +1107,29 @@ fn run_dag_merge_step(step &DagExecStep, in_paths &[]string, out_path &string, p
             if co.acodec != "aac" && co.acodec != "none" { co.acodec = "aac" }
         }
         _ := compose.run_compose(&co) >>>
+    }
+    << 0
+}
+
+fn run_dag_merge_step(step &DagExecStep, in_paths &[]string, out_path &string, plan &FfPlan, is_last bool, tmp_dir &string, tag string) int {
+    op := step.merge_op + ""
+    $merge_spec := op + ""
+    if step.merge_body.len > 0 { merge_spec = op + "=" + step.merge_body }
+    $mp := default_ff_plan()
+    parse_filter_complex(&merge_spec, $&mp)
+
+    $eff_out := out_path + ""
+    $post_dst := ""
+    has_color_p := plan.color_primaries > 0 || plan.color_trc > 0 || plan.color_matrix > 0 || plan.color_full_range >= 0
+    if is_last && (needs_final_container_remux(out_path, &plan.output_format, plan.is_fmp4, has_color_p) || plan_has_remux_meta(plan) || plan.max_file_size_bytes > 0) {
+        post_dst = out_path + ""
+        eff_out = platform.join_path(tmp_dir + "", "dag_merge_" + tag + ".mp4")
+    }
+
+    if (op == "overlay" && in_paths.len >= 2 && has_image_ext(&in_paths[1])) || op == "xstack" || ((op == "hstack" || op == "vstack") && in_paths.len > 2) || op == "blend" || op == "alphamerge" || op == "haldclut" || op == "concat" {
+        _ := dag_merge_video_ops(step, &op, &merge_spec, &mp, in_paths, &eff_out, &post_dst, plan, is_last, tmp_dir, &tag) >>>
+    } else {
+        _ := dag_merge_audio_or_compose(step, &op, &merge_spec, &mp, in_paths, &eff_out, &post_dst, plan, is_last, tmp_dir, &tag) >>>
     }
 
     if post_dst.len > 0 {

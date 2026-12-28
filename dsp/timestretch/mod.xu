@@ -50,9 +50,25 @@ pub fn wsola_stretch(pcm &[]f32, sr int, channels int, rate f64) []f32 {
             mono[i] = (pcm[i * 2] + pcm[i * 2 + 1]) * half_f
         }
     } else {
-        half_f := f32(0.5)
+        inv_s := f32(0.70710678)
         for i in 0:n_in {
-            mono[i] = (pcm[i * ch] + pcm[i * ch + 1]) * half_f
+            b := i * ch
+            $l := pcm[b]
+            $rr := pcm[b + 1]
+            if ch >= 3 {
+                fc := pcm[b + 2] * inv_s
+                l = l + fc
+                rr = rr + fc
+            }
+            if ch >= 6 {
+                l = l + pcm[b + 4] * inv_s
+                rr = rr + pcm[b + 5] * inv_s
+            }
+            if ch >= 8 {
+                l = l + pcm[b + 6] * inv_s
+                rr = rr + pcm[b + 7] * inv_s
+            }
+            mono[i] = (l + rr) * f32(0.5)
         }
     }
 
@@ -193,6 +209,23 @@ pub fn wsola_stretch(pcm &[]f32, sr int, channels int, rate f64) []f32 {
         prev_src = best_pos
         out_pos += hs
         step_idx += 1
+    }
+
+    // Flush remaining tail samples smoothly instead of truncating the end of clips
+    if out_pos < n_out {
+        rem_out := n_out - out_pos
+        $tail_src := prev_src + hs
+        if tail_src < 0 { tail_src = 0 }
+        for i in 0:rem_out {
+            si := tail_src + i
+            if si >= n_in { <- }
+            $w := f32(1.0)
+            if i < hs && i < win { w = hann[i] }
+            for c in 0:ch {
+                idx_o := (out_pos + i) * ch + c
+                out[idx_o] = out[idx_o] + pcm[si * ch + c] * w
+            }
+        }
     }
 
     // Clamp cleanly to [-0.99 .. 0.99]

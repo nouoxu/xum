@@ -489,6 +489,11 @@ fn warp_stab_rgb24(src &[]u8, w int, h int, zoom f64, ox f64, oy f64, rot f64) [
         if out.len == w * h * 3 { << out }
     }
 
+    if w < 2 || h < 2 {
+        $cp := make_bytes(src.len)
+        for i in 0:src.len { cp[i] = src[i] }
+        << cp
+    }
     $dst := make_bytes(w * h * 3)
     cx_f := f64(w) * 0.5
     cy_f := f64(h) * 0.5

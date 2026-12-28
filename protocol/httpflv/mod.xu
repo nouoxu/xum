@@ -5,6 +5,7 @@
 #encoding/base64
 #errors
 #ffi
+#io
 #math
 #net
 #os
@@ -276,11 +277,7 @@ pub fn open_httpflv_pull(url_str string, timeout_ms int) HttpFlvPullClient {
         }
     }
 
-    req := "GET " + u.path + " HTTP/1.1\r\n" +
-           "Host: " + u.host_port + "\r\n" +
-           "User-Agent: xum/0.7\r\n" +
-           "Accept: */*\r\n" +
-           "Connection: close\r\n\r\n"
+    req := "GET " + u.path + " HTTP/1.1\r\nHost: " + u.host_port + "\r\nUser-Agent: xum/0.7\r\nAccept: */*\r\nConnection: close\r\n\r\n"
     _ := write_all_raw(fd, u.use_tls, tch, &req) >>> (err) {
         if u.use_tls { close_tls_chan_quiet(tch) }
         else { close_fd_quiet(fd) }
@@ -644,12 +641,9 @@ fn http_auth_ok(hub &live.LiveHub, auth_token &string, query &string) bool {
 }
 
 fn send_http_bytes(hc &HttpConn, status string, content_type string, extra_hdrs string, body &[]u8) int {
-    hdr := "HTTP/1.1 " + status + "\r\n" +
-           "Content-Type: " + content_type + "\r\n" +
-           "Access-Control-Allow-Origin: *\r\n" +
+    hdr := "HTTP/1.1 " + status + "\r\nContent-Type: " + content_type + "\r\nAccess-Control-Allow-Origin: *\r\n" +
            extra_hdrs +
-           "Content-Length: " + strconv.itoa(body.len) + "\r\n" +
-           "Connection: close\r\n\r\n"
+           "Content-Length: " + strconv.itoa(body.len) + "\r\nConnection: close\r\n\r\n"
     _ := hconn_write_text(hc, hdr) >>> (e) {
         _ := e.msg()
         hconn_close_quiet(hc)
@@ -724,7 +718,7 @@ fn render_stream_snapshot_bytes(hub &live.LiveHub, key string, as_jpeg bool) []u
     if !as_jpeg {
         << hw.portable_img_encode_png_rgb24(&rgb, tw, th)
     }
-    tmp_jpg := platform.join_path(platform.temp_dir(), "xum_live_snap_" + strconv.itoa(os.getpid()) + "_" + strconv.itoa(time.now()) + ".jpg")
+    tmp_jpg := platform.unique_temp_path(platform.temp_dir(), "xum_live_snap", ".jpg")
     $jb := hw.portable_img_save_jpeg_rgb24(tmp_jpg + "", &rgb, tw, th, 85)
     if jb <= 0 {
         unsafe {
@@ -1010,7 +1004,8 @@ fn list_recordings_json(root &string) string {
     }
     if listing.len == 0 { << "[]" }
     lines := strings.split(&listing, "\n")
-    $out := "["
+    $out := io.buffer()
+    _ := out.write_str("[")
     $cnt := 0
     for i in 0:lines.len {
         nm := strings.trim_space(&lines[i])
@@ -1021,13 +1016,19 @@ fn list_recordings_json(root &string) string {
             _ := e.msg()
             ->
         }
-        if cnt > 0 { out = out + "," }
-        out = out + "{\"name\":\"" + live.json_escape(&nm) + "\",\"size\":" + strconv.itoa(st.size) +
-              ",\"url\":\"/recordings/" + live.json_escape(&nm) + "\"}"
+        if cnt > 0 { _ := out.write_str(",") }
+        enm := live.json_escape(&nm)
+        _ := out.write_str("{\"name\":\"")
+        _ := out.write_str(enm + "")
+        _ := out.write_str("\",\"size\":")
+        _ := out.write_str(strconv.itoa(st.size))
+        _ := out.write_str(",\"url\":\"/recordings/")
+        _ := out.write_str(enm + "")
+        _ := out.write_str("\"}")
         cnt += 1
     }
-    out = out + "]"
-    << out
+    _ := out.write_str("]")
+    << out.bytes()
 }
 
 fn close_mmap_quiet(m $&mmap.Mapping) {
@@ -1091,19 +1092,11 @@ fn send_file_with_range(hc &HttpConn, fpath string, mime string, range_hdr &stri
     if is_partial {
         cr := "Accept-Ranges: bytes\r\nContent-Range: bytes " +
               strconv.itoa(r0) + "-" + strconv.itoa(r1) + "/" + strconv.itoa(total) + "\r\n"
-        hdr = "HTTP/1.1 206 Partial Content\r\n" +
-              "Content-Type: " + mime + "\r\n" +
-              "Access-Control-Allow-Origin: *\r\n" +
+        hdr = "HTTP/1.1 206 Partial Content\r\nContent-Type: " + mime + "\r\nAccess-Control-Allow-Origin: *\r\n" +
               cr +
-              "Content-Length: " + strconv.itoa(clen) + "\r\n" +
-              "Connection: close\r\n\r\n"
+              "Content-Length: " + strconv.itoa(clen) + "\r\nConnection: close\r\n\r\n"
     } else {
-        hdr = "HTTP/1.1 200 OK\r\n" +
-              "Content-Type: " + mime + "\r\n" +
-              "Access-Control-Allow-Origin: *\r\n" +
-              "Accept-Ranges: bytes\r\n" +
-              "Content-Length: " + strconv.itoa(clen) + "\r\n" +
-              "Connection: close\r\n\r\n"
+        hdr = "HTTP/1.1 200 OK\r\nContent-Type: " + mime + "\r\nAccess-Control-Allow-Origin: *\r\nAccept-Ranges: bytes\r\nContent-Length: " + strconv.itoa(clen) + "\r\nConnection: close\r\n\r\n"
     }
     _ := hconn_write_text(hc, hdr) >>> (e) {
         _ := e.msg()
@@ -1308,8 +1301,7 @@ fn inspect_stream_audio_qc_json(hub &live.LiveHub, key string) string {
     $cs := "false"
     if is_clipping { cs = "true" }
 
-    << "{\"ok\":true,\"stream\":\"" + key + "\"" +
-       ",\"samples\":" + strconv.itoa(tot_samples) +
+    << "{\"ok\":true,\"stream\":\"" + key + "\",\"samples\":" + strconv.itoa(tot_samples) +
        ",\"channels\":" + strconv.itoa(dch) +
        ",\"rms_dbfs\":" + fmt_f64_1d(rms_db) +
        ",\"peak_dbfs\":" + fmt_f64_1d(peak_db) +
@@ -1417,6 +1409,7 @@ fn render_audio_waveform_png(hub &live.LiveHub, key string) []u8 {
 }
 
 pub fn http_api_request(host_port string, method string, path_query string) string {
+    live.ignore_sigpipe()
     if live.has_crlf_or_nul(&host_port) || live.has_crlf_or_nul(&method) {
         << "{\"ok\":false,\"error\":\"unsafe control character\"}"
     }
@@ -1435,9 +1428,7 @@ pub fn http_api_request(host_port string, method string, path_query string) stri
         close_fd_quiet(fd)
         << "{\"ok\":false,\"error\":\"unsafe control character in path\"}"
     }
-    req_s := method + " " + pq + " HTTP/1.1\r\n" +
-             "Host: " + host_port + "\r\n" +
-             "Connection: close\r\n\r\n"
+    req_s := method + " " + pq + " HTTP/1.1\r\nHost: " + host_port + "\r\nConnection: close\r\n\r\n"
     $off := 0
     while off < req_s.len {
         sub := req_s[off:req_s.len] + ""
@@ -1509,40 +1500,29 @@ fn live_player_html(key string, query string) string {
     jk := js_escape_flv(&key)
     jqt := js_escape_flv(&qt)
     jqa := js_escape_flv(&qa)
-    << "<!doctype html><html lang='en'><head><meta charset='utf-8'>" +
-       "<meta name='viewport' content='width=device-width,initial-scale=1'>" +
-       "<title>xum Player - " + hk + "</title>" +
-       "<style>body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#090d1a;color:#e6edf7;margin:0;padding:20px}" +
-       ".wrap{max-width:900px;margin:0 auto}.box{background:#121a2f;border:1px solid #263252;border-radius:12px;padding:16px;margin-bottom:14px}" +
-       ".row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}" +
-       "video,img{width:100%;border-radius:8px;background:#000}" +
-       "button{background:#2563eb;color:#fff;border:0;border-radius:6px;padding:6px 12px;cursor:pointer;font-size:12px;margin-right:6px}</style></head><body>" +
-       "<div class='wrap'><div class='box'><div class='row'><h2 style='margin:0'>" + hk + " — xum Broadcast Player</h2>" +
-       "<div><button onclick='mode(\"mp4\")'>HTTP-fMP4</button><button onclick='mode(\"ws\")'>WS-fMP4 MSE</button>" +
-       "<button onclick='mode(\"mjpeg\")'>MJPEG</button><a href='/" + hqt + "' style='color:#93c5fd;font-size:12px'>Dashboard</a></div></div>" +
-       "<div id='epg' style='color:#facc15;font-size:13px;margin:8px 0'>EPG: Loading program...</div>" +
-       "<video id='vid' autoplay muted playsinline controls src='/live/" + hk + ".mp4" + hqt + "'></video>" +
-       "<img id='mj' style='display:none' alt='MJPEG preview'>" +
-       "<div id='cc' style='margin-top:8px;padding:8px 12px;background:#050811;border-radius:6px;font-size:14px;color:#fde047;text-align:center'>Live Closed Captions Ready</div></div>" +
-       "<div class='box'><div class='row'><strong>Live Telemetry & Audio Waveform</strong><span id='tel' style='font-size:12px;color:#93c5fd'>Loading...</span></div>" +
-       "<img id='wv' src='/live/" + hk + "_wave.png" + hqt + "' style='margin-top:8px;max-height:80px;object-fit:contain'></div></div>" +
-       "<script>const k='" + jk + "',ek=encodeURIComponent(k),qt='" + jqt + "',qa='" + jqa + "';let ms=null;" +
-       "function mode(m){const v=document.getElementById('vid'),j=document.getElementById('mj');" +
-       "if(m==='mjpeg'){v.style.display='none';v.pause();j.style.display='block';j.src='/live/'+ek+'.mjpeg?fps=4'+qa;}" +
-       "else if(m==='ws'){j.style.display='none';v.style.display='block';startWs();}" +
-       "else{j.style.display='none';v.style.display='block';v.src='/live/'+ek+'.mp4'+qt;v.play().catch(()=>{});}}" +
-       "function startWs(){const v=document.getElementById('vid');const proto=location.protocol==='https:'?'wss://':'ws://';" +
-       "const u=proto+location.host+'/ws/live/'+ek+'.mp4'+qt;if(!window.MediaSource){v.src='/live/'+ek+'.mp4'+qt;return;}" +
-       "ms=new MediaSource();v.src=URL.createObjectURL(ms);ms.addEventListener('sourceopen',()=>{const sb=ms.addSourceBuffer('video/mp4; codecs=\"avc1.640028,mp4a.40.2\"');const q=[];" +
-       "const ws=new WebSocket(u);ws.binaryType='arraybuffer';sb.addEventListener('updateend',()=>{if(q.length&&!sb.updating)sb.appendBuffer(q.shift());});" +
-       "ws.onmessage=e=>{if(!sb.updating&&q.length===0)sb.appendBuffer(e.data);else q.push(e.data);};});}" +
-       "async function poll(){const ts=Date.now();document.getElementById('wv').src='/live/'+ek+'_wave.png'+(qt?(qt+'&t='+ts):('?t='+ts));" +
-       "try{const [re,rp,rc]=await Promise.all([fetch('/api/live/epg?channel='+ek+qa),fetch('/api/live/report?key='+ek+qa),fetch('/api/live/captions?key='+ek+qa)]);" +
-       "const ej=await re.json(),rj=await rp.json(),cj=await rc.json();" +
-       "if(ej&&ej.length){const p=ej[0];document.getElementById('epg').textContent='NOW PLAYING: '+p.title+' ['+p.category+'] — '+p.description;}" +
-       "if(rj&&rj.ok){document.getElementById('tel').textContent=rj.fps+' fps · '+rj.kbps+' kbps · VQC='+(rj.qc?rj.qc.status:'-')+' · AQC='+(rj.audio_qc?rj.audio_qc.rms_dbfs+'dBFS':'-')+' · GOP='+(rj.gop?rj.gop.jitter_ms+'ms':'-');}" +
-       "if(cj&&cj.length){document.getElementById('cc').textContent=cj[cj.length-1].text;}}catch(_){}}" +
-       "poll();setInterval(poll,2000);</script></body></html>"
+    $out := io.buffer()
+    _ := out.write_str("<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>xum Player - ")
+    _ := out.write_str(hk + "")
+    _ := out.write_str("</title><style>body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#090d1a;color:#e6edf7;margin:0;padding:20px}.wrap{max-width:900px;margin:0 auto}.box{background:#121a2f;border:1px solid #263252;border-radius:12px;padding:16px;margin-bottom:14px}.row{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}video,img{width:100%;border-radius:8px;background:#000}button{background:#2563eb;color:#fff;border:0;border-radius:6px;padding:6px 12px;cursor:pointer;font-size:12px;margin-right:6px}</style></head><body><div class='wrap'><div class='box'><div class='row'><h2 style='margin:0'>")
+    _ := out.write_str(hk + "")
+    _ := out.write_str(" — xum Broadcast Player</h2><div><button onclick='mode(\"mp4\")'>HTTP-fMP4</button><button onclick='mode(\"ws\")'>WS-fMP4 MSE</button><button onclick='mode(\"mjpeg\")'>MJPEG</button><a href='/")
+    _ := out.write_str(hqt + "")
+    _ := out.write_str("' style='color:#93c5fd;font-size:12px'>Dashboard</a></div></div><div id='epg' style='color:#facc15;font-size:13px;margin:8px 0'>EPG: Loading program...</div><video id='vid' autoplay muted playsinline controls src='/live/")
+    _ := out.write_str(hk + "")
+    _ := out.write_str(".mp4")
+    _ := out.write_str(hqt + "")
+    _ := out.write_str("'></video><img id='mj' style='display:none' alt='MJPEG preview'><div id='cc' style='margin-top:8px;padding:8px 12px;background:#050811;border-radius:6px;font-size:14px;color:#fde047;text-align:center'>Live Closed Captions Ready</div></div><div class='box'><div class='row'><strong>Live Telemetry & Audio Waveform</strong><span id='tel' style='font-size:12px;color:#93c5fd'>Loading...</span></div><img id='wv' src='/live/")
+    _ := out.write_str(hk + "")
+    _ := out.write_str("_wave.png")
+    _ := out.write_str(hqt + "")
+    _ := out.write_str("' style='margin-top:8px;max-height:80px;object-fit:contain'></div></div><script>const k='")
+    _ := out.write_str(jk + "")
+    _ := out.write_str("',ek=encodeURIComponent(k),qt='")
+    _ := out.write_str(jqt + "")
+    _ := out.write_str("',qa='")
+    _ := out.write_str(jqa + "")
+    _ := out.write_str("';let ms=null;function mode(m){const v=document.getElementById('vid'),j=document.getElementById('mj');if(m==='mjpeg'){v.style.display='none';v.pause();j.style.display='block';j.src='/live/'+ek+'.mjpeg?fps=4'+qa;}else if(m==='ws'){j.style.display='none';v.style.display='block';startWs();}else{j.style.display='none';v.style.display='block';v.src='/live/'+ek+'.mp4'+qt;v.play().catch(()=>{});}}function startWs(){const v=document.getElementById('vid');const proto=location.protocol==='https:'?'wss://':'ws://';const u=proto+location.host+'/ws/live/'+ek+'.mp4'+qt;if(!window.MediaSource){v.src='/live/'+ek+'.mp4'+qt;return;}ms=new MediaSource();v.src=URL.createObjectURL(ms);ms.addEventListener('sourceopen',()=>{const sb=ms.addSourceBuffer('video/mp4; codecs=\"avc1.640028,mp4a.40.2\"');const q=[];const ws=new WebSocket(u);ws.binaryType='arraybuffer';sb.addEventListener('updateend',()=>{if(q.length&&!sb.updating)sb.appendBuffer(q.shift());});ws.onmessage=e=>{if(!sb.updating&&q.length===0)sb.appendBuffer(e.data);else q.push(e.data);};});}async function poll(){const ts=Date.now();document.getElementById('wv').src='/live/'+ek+'_wave.png'+(qt?(qt+'&t='+ts):('?t='+ts));try{const [re,rp,rc]=await Promise.all([fetch('/api/live/epg?channel='+ek+qa),fetch('/api/live/report?key='+ek+qa),fetch('/api/live/captions?key='+ek+qa)]);const ej=await re.json(),rj=await rp.json(),cj=await rc.json();if(ej&&ej.length){const p=ej[0];document.getElementById('epg').textContent='NOW PLAYING: '+p.title+' ['+p.category+'] — '+p.description;}if(rj&&rj.ok){document.getElementById('tel').textContent=rj.fps+' fps · '+rj.kbps+' kbps · VQC='+(rj.qc?rj.qc.status:'-')+' · AQC='+(rj.audio_qc?rj.audio_qc.rms_dbfs+'dBFS':'-')+' · GOP='+(rj.gop?rj.gop.jitter_ms+'ms':'-');}if(cj&&cj.length){document.getElementById('cc').textContent=cj[cj.length-1].text;}}catch(_){}}poll();setInterval(poll,2000);</script></body></html>")
+    << out.bytes()
 }
 
 fn send_fmp4_chunk_quiet(hc &HttpConn, chunk &[]u8, is_ws bool) bool {
@@ -1563,12 +1543,9 @@ fn send_fmp4_chunk_quiet(hc &HttpConn, chunk &[]u8, is_ws bool) bool {
 }
 
 fn send_http_simple(hc &HttpConn, status string, content_type string, extra_hdrs string, body &string) int {
-    hdr := "HTTP/1.1 " + status + "\r\n" +
-           "Content-Type: " + content_type + "\r\n" +
-           "Access-Control-Allow-Origin: *\r\n" +
+    hdr := "HTTP/1.1 " + status + "\r\nContent-Type: " + content_type + "\r\nAccess-Control-Allow-Origin: *\r\n" +
            extra_hdrs +
-           "Content-Length: " + strconv.itoa(body.len) + "\r\n" +
-           "Connection: close\r\n\r\n"
+           "Content-Length: " + strconv.itoa(body.len) + "\r\nConnection: close\r\n\r\n"
     _ := hconn_write_text(hc, hdr) >>> (e) {
         _ := e.msg()
         hconn_close_quiet(hc)
@@ -1653,149 +1630,7 @@ fn extract_http_header(raw_req &string, name_lower string) string {
 }
 
 fn live_dashboard_html() string {
-    << "<!doctype html><html lang='en'><head><meta charset='utf-8'>" +
-       "<meta name='viewport' content='width=device-width,initial-scale=1'>" +
-       "<title>xum Live Studio</title>" +
-       "<style>body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#0b1020;color:#e6edf7;margin:0;padding:24px}" +
-       "h1{margin:0 0 8px;font-size:22px}p.sub{color:#93a4c3;margin:0 0 20px;font-size:13px}" +
-       ".grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px}" +
-       ".card{background:#151c32;border:1px solid #263252;border-radius:10px;padding:16px}" +
-       ".row{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}" +
-       ".badge{padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600}" +
-       ".on{background:#123d2a;color:#4ade80}.warn{background:#422006;color:#facc15}.off{background:#3b1d24;color:#f87171}" +
-       ".bar{background:#151c32;border:1px solid #263252;border-radius:10px;padding:12px 16px;margin-bottom:16px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}" +
-       "input{background:#0b1020;border:1px solid #334155;color:#e6edf7;border-radius:6px;padding:5px 8px;font-size:12px}" +
-       "code{display:block;background:#0b1020;padding:6px 8px;border-radius:6px;font-size:11px;margin:4px 0;word-break:break-all;color:#93c5fd}" +
-       "button{background:#ef4444;color:#fff;border:0;border-radius:6px;padding:6px 12px;cursor:pointer;font-size:12px}" +
-       "button:hover{background:#dc2626}</style></head><body>" +
-       "<h1>xum Live Studio Dashboard 9.0</h1>" +
-       "<p class='sub'>Broadcast Live Gateway (RTMP/SRT/RTSP/UDP-TS/FLV/fMP4/MJPEG/Player/EPG-XMLTV/Scheduler/Policy/SSAI/VFX/Watchdog)</p>" +
-       "<div class='bar'><strong>Pull Stream:</strong>" +
-       "<input id='pk' placeholder='stream key' size='10'><input id='pu' placeholder='rtmp:// or http://.../live.flv' size='24'>" +
-       "<button onclick='doPull()' style='background:#059669'>Start Pull</button>" +
-       "<strong style='margin-left:8px'>Program Switcher:</strong>" +
-       "<input id='sc' placeholder='channel (pgm)' size='9'><input id='ss' placeholder='source key' size='9'><input id='sf' placeholder='fallback key' size='9'>" +
-       "<button onclick='doSwitch()' style='background:#7c3aed'>Cut Live</button>" +
-       "<span id='chinfo' style='color:#93c5fd;font-size:12px'></span></div>" +
-       "<div class='bar'><strong>Safety Delay:</strong>" +
-       "<input id='dc' placeholder='onair' size='7'><input id='ds' placeholder='source' size='7'><input id='dt' placeholder='3' size='3'>" +
-       "<button onclick='doDelay()' style='background:#0284c7'>Delay</button>" +
-       "<button onclick='doDump()' style='background:#b91c1c'>Dump</button>" +
-       "<strong style='margin-left:8px'>ABR:</strong>" +
-       "<input id='tk' placeholder='key' size='7'><input id='ts' placeholder='360p:600,180p:250' size='14'>" +
-       "<button onclick='doTc()' style='background:#0d9488'>Transcode</button>" +
-       "<strong style='margin-left:8px'>Caption:</strong>" +
-       "<input id='ck' placeholder='stream' size='7'><input id='cm' placeholder='Hello Live' size='12'>" +
-       "<button onclick='doCap()' style='background:#9333ea'>CC</button>" +
-       "<strong style='margin-left:8px'>Slate:</strong>" +
-       "<input id='slk' placeholder='standby' size='7'><input id='slt' placeholder='STAND BY' size='10'>" +
-       "<button onclick='doSlate()' style='background:#d97706'>Slate</button></div>" +
-       "<div class='bar'><strong>Live Compositor:</strong>" +
-       "<input id='co' placeholder='mix' size='6'><input id='cm1' placeholder='main' size='7'><input id='cm2' placeholder='sub' size='7'><input id='cl' placeholder='pip|sbs' size='6'>" +
-       "<button onclick='doComp()' style='background:#2563eb'>Mix</button>" +
-       "<strong style='margin-left:8px'>FAST Playout:</strong>" +
-       "<input id='plk' placeholder='tv1' size='6'><input id='plf' placeholder='/a.mp4,/b.mp4' size='16'>" +
-       "<button onclick='doPlayout()' style='background:#059669'>Start</button>" +
-       "<button onclick='doPlaySkip()' style='background:#0284c7'>Skip</button>" +
-       "<strong style='margin-left:8px'>Dynamic GFX:</strong>" +
-       "<input id='gxo' placeholder='gfx_out' size='7'><input id='gxs' placeholder='src' size='6'><input id='gxt' placeholder='BREAKING' size='10'>" +
-       "<button onclick='doOvl()' style='background:#7c3aed'>Add</button>" +
-       "<button onclick='doOvlUpd()' style='background:#9333ea'>Update</button></div>" +
-       "<div class='bar'><strong>Live Audio FX:</strong>" +
-       "<input id='axo' placeholder='mix_aud' size='8'><input id='axs' placeholder='source' size='8'><input id='axg' placeholder='gain_db (0)' size='7'>" +
-       "<button onclick='doAfx()' style='background:#0d9488'>Start FX</button>" +
-       "<button onclick='doMute(1)' style='background:#b91c1c'>Mute</button>" +
-       "<button onclick='doMute(0)' style='background:#15803d'>Unmute</button>" +
-       "<span id='plinfo' style='color:#93c5fd;font-size:12px'></span></div>" +
-       "<div class='bar'><strong>SSAI Ad Break (SCTE-35):</strong>" +
-       "<input id='adc' placeholder='channel' size='8'><input id='adf' placeholder='/tmp/ad.mp4' size='16'><input id='add' placeholder='dur (5)' size='5'>" +
-       "<button onclick='doAdBreak()' style='background:#ea580c'>Insert Ad</button>" +
-       "<strong style='margin-left:8px'>Dual-Lang Dubbing:</strong>" +
-       "<input id='dbo' placeholder='dub_out' size='7'><input id='dbv' placeholder='video' size='6'><input id='dba' placeholder='aud_a' size='6'><input id='dbb' placeholder='aud_b' size='6'>" +
-       "<button onclick='doDub()' style='background:#2563eb'>Start Dub</button>" +
-       "<button onclick='doDubSw(\"a\")' style='background:#0f766e'>Track A</button>" +
-       "<button onclick='doDubSw(\"b\")' style='background:#7c3aed'>Track B</button></div>" +
-       "<div class='bar'><strong>Live Video VFX:</strong>" +
-       "<input id='vfo' placeholder='fx_out' size='7'><input id='vfs' placeholder='source' size='7'><input id='vfe' placeholder='grayscale|sepia|invert|night|blur' size='16'>" +
-       "<button onclick='doVfx()' style='background:#0d9488'>Start VFX</button>" +
-       "<button onclick='doVfxCtrl()' style='background:#0284c7'>Update VFX</button>" +
-       "<strong style='margin-left:8px'>Scene Macro:</strong>" +
-       "<input id='scn' placeholder='alert' size='6'><input id='sca' placeholder='switch:pgm=cam1;caption:cam1|ON' size='18'>" +
-       "<button onclick='doSaveScene()' style='background:#4f46e5'>Save</button>" +
-       "<button onclick='doRunScene()' style='background:#7c3aed'>Run</button>" +
-       "<strong style='margin-left:8px'>MCR Watchdog:</strong>" +
-       "<input id='wdc' placeholder='pgm' size='5'><input id='wdp' placeholder='pri' size='5'><input id='wdf' placeholder='fb' size='5'>" +
-       "<button onclick='doWatchdog()' style='background:#b91c1c'>Arm</button></div>" +
-       "<div class='bar'><strong>Automation Scheduler:</strong>" +
-       "<input id='shn' placeholder='job' size='6'><input id='sha' placeholder='switch:pgm=cam2' size='15'><input id='shd' placeholder='delay ms (1000)' size='9'>" +
-       "<button onclick='doSched()' style='background:#059669'>Schedule</button>" +
-       "<strong style='margin-left:8px'>EPG (<a href='/epg.xml' style='color:#93c5fd'>XMLTV</a>):</strong>" +
-       "<input id='epc' placeholder='ch' size='5'><input id='ept' placeholder='Evening News' size='12'>" +
-       "<button onclick='doEpg()' style='background:#0284c7'>Set EPG</button>" +
-       "<strong style='margin-left:8px'>Policy:</strong>" +
-       "<input id='pld' placeholder='allow referer' size='11'><input id='pli' placeholder='deny ip' size='9'>" +
-       "<button onclick='doPol()' style='background:#b91c1c'>Apply</button></div>" +
-       "<div class='card' style='margin-bottom:16px'><div class='row'><strong>2x2 Live Multi-View Mosaic</strong>" +
-       "<span id='reclist' style='font-size:12px;color:#93c5fd'>Recordings: loading...</span></div>" +
-       "<img id='mv' src='/live/multiview.png' style='max-width:640px;width:100%;border-radius:8px;background:#0b1020'>" +
-       "<div id='evlog' style='margin-top:8px;font-family:monospace;font-size:11px;color:#86efac;background:#0b1020;padding:8px;border-radius:6px;max-height:90px;overflow:auto'>SSE Event Log connected...</div></div>" +
-       "<div id='list' class='grid'>Loading streams...</div>" +
-       "<script>const qs=location.search||'';" +
-       "function escH(x){return String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;').replace(/'/g,'&#39;');}" +
-       "function qtail(){return qs?'&'+qs.slice(1):'';}" +
-       "async function kick(k){await fetch('/api/live/kick?key='+encodeURIComponent(k)+qtail(),{method:'POST'});refresh();}" +
-       "async function cue(k){const r=await fetch('/api/live/cue?key='+encodeURIComponent(k)+'&type=ad&dur=15&data=ad_break'+qtail(),{method:'POST'});const j=await r.json();alert(j.ok?('Cue '+j.id+' injected @ '+j.pts_ms+'ms'):'Cue failed');}" +
-       "async function clip(k){const r=await fetch('/api/live/clip?key='+encodeURIComponent(k)+'&sec=10'+qtail(),{method:'POST'});const j=await r.json();alert(j.ok?('Saved clip: '+j.path+' ('+j.video_frames+'v frames)'):'Clip failed');}" +
-       "async function qc(k){const r=await fetch('/api/live/qc?key='+encodeURIComponent(k)+qtail());const j=await r.json();alert(j.ok?('QC '+j.status+' luma='+j.luma_mean+' dev='+j.luma_dev+' freeze='+j.freeze_count):'QC unavailable');}" +
-       "async function aqc(k){const r=await fetch('/api/live/audio_qc?key='+encodeURIComponent(k)+qtail());const j=await r.json();alert(j.ok?('AudioQC '+j.status+' rms='+j.rms_dbfs+'dBFS peak='+j.peak_dbfs+'dBFS clip='+j.clip_samples):'AudioQC unavailable');}" +
-       "async function gopInfo(k){const r=await fetch('/api/live/gop?key='+encodeURIComponent(k)+qtail());const j=await r.json();alert(j.ok?('GOP vframes='+j.video_frames+' gop='+j.gop_interval_ms+'ms jitter='+j.jitter_ms+'ms av_drift='+j.av_drift_ms+'ms'):'GOP unavailable');}" +
-       "async function recStart(k){await fetch('/api/live/record_start?key='+encodeURIComponent(k)+qtail(),{method:'POST'});refresh();}" +
-       "async function recStop(k){await fetch('/api/live/record_stop?key='+encodeURIComponent(k)+qtail(),{method:'POST'});refresh();}" +
-       "async function doAdBreak(){const c=document.getElementById('adc').value,f=document.getElementById('adf').value,d=document.getElementById('add').value||'5';if(!c||!f)return;await fetch('/api/live/ad_break?channel='+encodeURIComponent(c)+'&ad_file='+encodeURIComponent(f)+'&dur='+encodeURIComponent(d)+qtail(),{method:'POST'});refresh();}" +
-       "async function doDub(){const o=document.getElementById('dbo').value,v=document.getElementById('dbv').value,a=document.getElementById('dba').value,b=document.getElementById('dbb').value;if(!o||!v)return;await fetch('/api/live/dub?output='+encodeURIComponent(o)+'&video='+encodeURIComponent(v)+'&audio_a='+encodeURIComponent(a)+'&audio_b='+encodeURIComponent(b)+qtail(),{method:'POST'});refresh();}" +
-       "async function doDubSw(t){const o=document.getElementById('dbo').value;if(!o)return;await fetch('/api/live/dub_switch?output='+encodeURIComponent(o)+'&track='+t+qtail(),{method:'POST'});}" +
-       "async function doVfx(){const o=document.getElementById('vfo').value,s=document.getElementById('vfs').value,e=document.getElementById('vfe').value||'none';if(!o||!s)return;await fetch('/api/live/vfx?output='+encodeURIComponent(o)+'&source='+encodeURIComponent(s)+'&effect='+encodeURIComponent(e)+qtail(),{method:'POST'});refresh();}" +
-       "async function doVfxCtrl(){const o=document.getElementById('vfo').value,e=document.getElementById('vfe').value||'none';if(!o)return;await fetch('/api/live/vfx_ctrl?output='+encodeURIComponent(o)+'&effect='+encodeURIComponent(e)+qtail(),{method:'POST'});}" +
-       "async function doSaveScene(){const n=document.getElementById('scn').value,a=document.getElementById('sca').value;if(!n||!a)return;await fetch('/api/live/scene?name='+encodeURIComponent(n)+'&actions='+encodeURIComponent(a)+qtail(),{method:'POST'});}" +
-       "async function doRunScene(){const n=document.getElementById('scn').value;if(!n)return;await fetch('/api/live/scene_run?name='+encodeURIComponent(n)+qtail(),{method:'POST'});refresh();}" +
-       "async function doWatchdog(){const c=document.getElementById('wdc').value,p=document.getElementById('wdp').value,f=document.getElementById('wdf').value;if(!c||!p||!f)return;await fetch('/api/live/watchdog?channel='+encodeURIComponent(c)+'&primary='+encodeURIComponent(p)+'&fallback='+encodeURIComponent(f)+'&check_silence=1'+qtail(),{method:'POST'});}" +
-       "async function doSched(){const n=document.getElementById('shn').value,a=document.getElementById('sha').value,d=document.getElementById('shd').value||'0';if(!n||!a)return;await fetch('/api/live/schedule?name='+encodeURIComponent(n)+'&action='+encodeURIComponent(a)+'&delay_ms='+encodeURIComponent(d)+qtail(),{method:'POST'});}" +
-       "async function doEpg(){const c=document.getElementById('epc').value,t=document.getElementById('ept').value;if(!c||!t)return;await fetch('/api/live/epg?channel='+encodeURIComponent(c)+'&title='+encodeURIComponent(t)+qtail(),{method:'POST'});}" +
-       "async function doPol(){const r=document.getElementById('pld').value,ip=document.getElementById('pli').value;let u='/api/live/policy?';if(r)u+='allow_referer='+encodeURIComponent(r)+'&';if(ip)u+='deny_ip='+encodeURIComponent(ip);await fetch(u+qtail(),{method:'POST'});}" +
-       "async function rpt(k){const r=await fetch('/api/live/report?key='+encodeURIComponent(k)+qtail());const j=await r.json();alert(JSON.stringify(j,null,2));}" +
-       "async function signUrl(k){const r=await fetch('/api/live/sign?key='+encodeURIComponent(k)+'&action=play&ttl=60'+qtail());const j=await r.json();alert(j.ok?('Signed FLV: '+j.flv):('Sign error: '+(j.error||'forbidden')));}" +
-       "async function doPull(){const k=document.getElementById('pk').value,u=document.getElementById('pu').value;if(!k||!u)return;await fetch('/api/live/pull?key='+encodeURIComponent(k)+'&source='+encodeURIComponent(u)+qtail(),{method:'POST'});refresh();}" +
-       "async function doSwitch(){const c=document.getElementById('sc').value,s=document.getElementById('ss').value,f=document.getElementById('sf').value;if(!c||!s)return;await fetch('/api/live/switch?channel='+encodeURIComponent(c)+'&source='+encodeURIComponent(s)+'&fallback='+encodeURIComponent(f)+qtail(),{method:'POST'});refresh();}" +
-       "async function doDelay(){const c=document.getElementById('dc').value,s=document.getElementById('ds').value,sec=document.getElementById('dt').value||'3';if(!c||!s)return;await fetch('/api/live/delay?channel='+encodeURIComponent(c)+'&source='+encodeURIComponent(s)+'&sec='+encodeURIComponent(sec)+qtail(),{method:'POST'});refresh();}" +
-       "async function doDump(){const c=document.getElementById('dc').value;if(!c)return;await fetch('/api/live/delay_dump?channel='+encodeURIComponent(c)+qtail(),{method:'POST'});}" +
-       "async function doTc(){const k=document.getElementById('tk').value,sp=document.getElementById('ts').value||'180p:300';if(!k)return;await fetch('/api/live/transcode?key='+encodeURIComponent(k)+'&specs='+encodeURIComponent(sp)+qtail(),{method:'POST'});refresh();}" +
-       "async function doCap(){const k=document.getElementById('ck').value,m=document.getElementById('cm').value;if(!k||!m)return;await fetch('/api/live/caption?key='+encodeURIComponent(k)+'&text='+encodeURIComponent(m)+qtail(),{method:'POST'});}" +
-       "async function doComp(){const o=document.getElementById('co').value,m=document.getElementById('cm1').value,s=document.getElementById('cm2').value,l=document.getElementById('cl').value||'pip';if(!o||!m)return;await fetch('/api/live/compose?output='+encodeURIComponent(o)+'&main='+encodeURIComponent(m)+'&sub='+encodeURIComponent(s)+'&layout='+encodeURIComponent(l)+qtail(),{method:'POST'});refresh();}" +
-       "async function doSlate(){const k=document.getElementById('slk').value,t=document.getElementById('slt').value||'STAND BY';if(!k)return;await fetch('/api/live/slate?key='+encodeURIComponent(k)+'&text='+encodeURIComponent(t)+qtail(),{method:'POST'});refresh();}" +
-       "async function doPlayout(){const k=document.getElementById('plk').value,f=document.getElementById('plf').value;if(!k||!f)return;await fetch('/api/live/playout?key='+encodeURIComponent(k)+'&files='+encodeURIComponent(f)+qtail(),{method:'POST'});refresh();}" +
-       "async function doPlaySkip(){const k=document.getElementById('plk').value;if(!k)return;await fetch('/api/live/playout_skip?key='+encodeURIComponent(k)+qtail(),{method:'POST'});refresh();}" +
-       "async function doOvl(){const o=document.getElementById('gxo').value,s=document.getElementById('gxs').value,t=document.getElementById('gxt').value;if(!o||!s)return;await fetch('/api/live/overlay?output='+encodeURIComponent(o)+'&source='+encodeURIComponent(s)+'&text='+encodeURIComponent(t)+'&tc=1'+qtail(),{method:'POST'});refresh();}" +
-       "async function doOvlUpd(){const o=document.getElementById('gxo').value,t=document.getElementById('gxt').value;if(!o)return;await fetch('/api/live/overlay_update?output='+encodeURIComponent(o)+'&text='+encodeURIComponent(t)+'&visible=1'+qtail(),{method:'POST'});}" +
-       "async function doAfx(){const o=document.getElementById('axo').value,s=document.getElementById('axs').value,g=document.getElementById('axg').value||'0';if(!o||!s)return;await fetch('/api/live/audio_fx?output='+encodeURIComponent(o)+'&source='+encodeURIComponent(s)+'&gain_db='+encodeURIComponent(g)+qtail(),{method:'POST'});refresh();}" +
-       "async function doMute(m){const o=document.getElementById('axo').value,g=document.getElementById('axg').value||'0';if(!o)return;await fetch('/api/live/audio_ctrl?output='+encodeURIComponent(o)+'&mute='+m+'&gain_db='+encodeURIComponent(g)+qtail(),{method:'POST'});}" +
-       "try{const es=new EventSource('/api/live/events'+qs);const evBox=document.getElementById('evlog');['publish','unpublish','switch','cue','caption','dump','slate','compose','playout','overlay','audio_fx','audio_ctrl'].forEach(ev=>es.addEventListener(ev,e=>{const l=document.createElement('div');l.textContent='['+ev+'] '+e.data;evBox.prepend(l);while(evBox.children.length>8)evBox.removeChild(evBox.lastChild);}));}catch(_){}" +
-       "async function refresh(){try{const [r,rc,rr,rp]=await Promise.all([fetch('/api/live/stats'+qs),fetch('/api/live/channels'+qs),fetch('/api/live/recordings'+qs),fetch('/api/live/playout'+qs)]);const d=await r.json();const chs=await rc.json();const recs=await rr.json();const pls=await rp.json();" +
-       "const ts=Date.now();document.getElementById('mv').src='/live/multiview.png'+(qs?(qs+'&t='+ts):('?t='+ts));" +
-       "document.getElementById('chinfo').textContent=chs.length?('Channels: '+chs.map(c=>c.channel+'='+c.active_source+(c.fallback_source?'(fb:'+c.fallback_source+')':'')).join(', ')):'';" +
-       "document.getElementById('plinfo').textContent=pls.length?('Playout: '+pls.map(p=>p.key+'['+p.current_idx+'/'+p.total_items+']').join(', ')):'';" +
-       "document.getElementById('reclist').innerHTML='Recordings ('+recs.length+'): '+recs.slice(0,5).map(x=>'<a style=\"color:#93c5fd\" href=\"'+escH(x.url+qs)+'\">'+escH(x.name)+'</a>').join(' · ');" +
-       "el.innerHTML=d.map(function(s){const cls=(!s.active?'off':(s.health==='stalled'?'warn':'on'));const lbl=(s.active?(s.health?s.health.toUpperCase():'LIVE'):'STOPPED');const sk=escH(s.stream),ek=encodeURIComponent(s.stream),dh=' data-k=\"'+sk+'\"';return '<div class=\"card\"><div class=\"row\"><strong>'+sk+'</strong>'+" +
-       "'<span class=\"badge '+cls+'\">'+escH(lbl)+'</span></div>'+" +
-       "(s.active?'<img src=\"/live/'+ek+'.png'+(qs?(qs+'&t='+ts):('?t='+ts))+'\" style=\"width:100%;border-radius:6px;margin-bottom:4px;background:#0b1020\" onerror=\"this.style.display=\\'none\\'\">' : '')+" +
-       "(s.active?'<img src=\"/live/'+ek+'_strip.png'+(qs?(qs+'&t='+ts):('?t='+ts))+'\" style=\"width:100%;border-radius:6px;margin-bottom:4px;background:#0b1020\" onerror=\"this.style.display=\\'none\\'\">' : '')+" +
-       "(s.active?'<img src=\"/live/'+ek+'_wave.png'+(qs?(qs+'&t='+ts):('?t='+ts))+'\" style=\"width:100%;border-radius:6px;margin-bottom:8px;background:#0b1020\" onerror=\"this.style.display=\\'none\\'\">' : '')+" +
-       "'<div class=\"row\"><span>'+escH(s.vcodec)+'/'+escH(s.acodec)+' · '+escH(s.fps)+' fps · '+escH(s.kbps)+' kbps</span><span>viewers: '+escH(s.viewers)+' · gop: '+escH(s.gop_interval_ms||0)+'ms</span></div>'+" +
-       "'<code>HTTP-FLV: /live/'+ek+'.flv'+escH(qs)+' · MJPEG: /live/'+ek+'.mjpeg'+escH(qs)+'</code>'+" +
-       "'<code>HTTP-fMP4: /live/'+ek+'.mp4'+escH(qs)+' · WS-fMP4: /ws/live/'+ek+'.mp4'+escH(qs)+'</code>'+" +
-       "'<code>LL-HLS: /hls/'+ek+'/live.m3u8'+escH(qs)+' · DASH: /dash/'+ek+'/live.mpd'+escH(qs)+'</code>'+" +
-       "(s.active?'<div style=\"display:flex;gap:6px;margin-top:8px;flex-wrap:wrap\"><a href=\"/player/'+ek+escH(qs)+'\" style=\"background:#059669;color:#fff;padding:6px 10px;border-radius:6px;text-decoration:none;font-size:12px\">Player</a><button'+dh+' onclick=\"qc(this.dataset.k)\" style=\"background:#0f766e\">QC</button><button'+dh+' onclick=\"aqc(this.dataset.k)\" style=\"background:#0d9488\">AudioQC</button><button'+dh+' onclick=\"gopInfo(this.dataset.k)\" style=\"background:#6366f1\">GOP</button><button'+dh+' onclick=\"rpt(this.dataset.k)\" style=\"background:#4f46e5\">Report</button><button'+dh+' onclick=\"recStart(this.dataset.k)\" style=\"background:#15803d\">Rec</button><button'+dh+' onclick=\"recStop(this.dataset.k)\" style=\"background:#991b1b\">StopRec</button><button'+dh+' onclick=\"signUrl(this.dataset.k)\" style=\"background:#0284c7\">SignURL</button><button'+dh+' onclick=\"clip(this.dataset.k)\" style=\"background:#2563eb\">Clip</button><button'+dh+' onclick=\"cue(this.dataset.k)\" style=\"background:#d97706\">Cue</button><button'+dh+' onclick=\"kick(this.dataset.k)\">Kick</button></div>':'')+'</div>';}).join('');" +
-       "}catch(e){document.getElementById('list').textContent='Error: '+e;}}" +
-       "refresh();setInterval(refresh,1500);</script></body></html>"
+    << "<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>xum Live Studio</title><style>body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#0b1020;color:#e6edf7;margin:0;padding:24px}h1{margin:0 0 8px;font-size:22px}p.sub{color:#93a4c3;margin:0 0 20px;font-size:13px}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px}.card{background:#151c32;border:1px solid #263252;border-radius:10px;padding:16px}.row{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}.badge{padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600}.on{background:#123d2a;color:#4ade80}.warn{background:#422006;color:#facc15}.off{background:#3b1d24;color:#f87171}.bar{background:#151c32;border:1px solid #263252;border-radius:10px;padding:12px 16px;margin-bottom:16px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}input{background:#0b1020;border:1px solid #334155;color:#e6edf7;border-radius:6px;padding:5px 8px;font-size:12px}code{display:block;background:#0b1020;padding:6px 8px;border-radius:6px;font-size:11px;margin:4px 0;word-break:break-all;color:#93c5fd}button{background:#ef4444;color:#fff;border:0;border-radius:6px;padding:6px 12px;cursor:pointer;font-size:12px}button:hover{background:#dc2626}</style></head><body><h1>xum Live Studio Dashboard 9.0</h1><p class='sub'>Broadcast Live Gateway (RTMP/SRT/RTSP/UDP-TS/FLV/fMP4/MJPEG/Player/EPG-XMLTV/Scheduler/Policy/SSAI/VFX/Watchdog)</p><div class='bar'><strong>Pull Stream:</strong><input id='pk' placeholder='stream key' size='10'><input id='pu' placeholder='rtmp:// or http://.../live.flv' size='24'><button onclick='doPull()' style='background:#059669'>Start Pull</button><strong style='margin-left:8px'>Program Switcher:</strong><input id='sc' placeholder='channel (pgm)' size='9'><input id='ss' placeholder='source key' size='9'><input id='sf' placeholder='fallback key' size='9'><button onclick='doSwitch()' style='background:#7c3aed'>Cut Live</button><span id='chinfo' style='color:#93c5fd;font-size:12px'></span></div><div class='bar'><strong>Safety Delay:</strong><input id='dc' placeholder='onair' size='7'><input id='ds' placeholder='source' size='7'><input id='dt' placeholder='3' size='3'><button onclick='doDelay()' style='background:#0284c7'>Delay</button><button onclick='doDump()' style='background:#b91c1c'>Dump</button><strong style='margin-left:8px'>ABR:</strong><input id='tk' placeholder='key' size='7'><input id='ts' placeholder='360p:600,180p:250' size='14'><button onclick='doTc()' style='background:#0d9488'>Transcode</button><strong style='margin-left:8px'>Caption:</strong><input id='ck' placeholder='stream' size='7'><input id='cm' placeholder='Hello Live' size='12'><button onclick='doCap()' style='background:#9333ea'>CC</button><strong style='margin-left:8px'>Slate:</strong><input id='slk' placeholder='standby' size='7'><input id='slt' placeholder='STAND BY' size='10'><button onclick='doSlate()' style='background:#d97706'>Slate</button></div><div class='bar'><strong>Live Compositor:</strong><input id='co' placeholder='mix' size='6'><input id='cm1' placeholder='main' size='7'><input id='cm2' placeholder='sub' size='7'><input id='cl' placeholder='pip|sbs' size='6'><button onclick='doComp()' style='background:#2563eb'>Mix</button><strong style='margin-left:8px'>FAST Playout:</strong><input id='plk' placeholder='tv1' size='6'><input id='plf' placeholder='/a.mp4,/b.mp4' size='16'><button onclick='doPlayout()' style='background:#059669'>Start</button><button onclick='doPlaySkip()' style='background:#0284c7'>Skip</button><strong style='margin-left:8px'>Dynamic GFX:</strong><input id='gxo' placeholder='gfx_out' size='7'><input id='gxs' placeholder='src' size='6'><input id='gxt' placeholder='BREAKING' size='10'><button onclick='doOvl()' style='background:#7c3aed'>Add</button><button onclick='doOvlUpd()' style='background:#9333ea'>Update</button></div><div class='bar'><strong>Live Audio FX:</strong><input id='axo' placeholder='mix_aud' size='8'><input id='axs' placeholder='source' size='8'><input id='axg' placeholder='gain_db (0)' size='7'><button onclick='doAfx()' style='background:#0d9488'>Start FX</button><button onclick='doMute(1)' style='background:#b91c1c'>Mute</button><button onclick='doMute(0)' style='background:#15803d'>Unmute</button><span id='plinfo' style='color:#93c5fd;font-size:12px'></span></div><div class='bar'><strong>SSAI Ad Break (SCTE-35):</strong><input id='adc' placeholder='channel' size='8'><input id='adf' placeholder='/tmp/ad.mp4' size='16'><input id='add' placeholder='dur (5)' size='5'><button onclick='doAdBreak()' style='background:#ea580c'>Insert Ad</button><strong style='margin-left:8px'>Dual-Lang Dubbing:</strong><input id='dbo' placeholder='dub_out' size='7'><input id='dbv' placeholder='video' size='6'><input id='dba' placeholder='aud_a' size='6'><input id='dbb' placeholder='aud_b' size='6'><button onclick='doDub()' style='background:#2563eb'>Start Dub</button><button onclick='doDubSw(\"a\")' style='background:#0f766e'>Track A</button><button onclick='doDubSw(\"b\")' style='background:#7c3aed'>Track B</button></div><div class='bar'><strong>Live Video VFX:</strong><input id='vfo' placeholder='fx_out' size='7'><input id='vfs' placeholder='source' size='7'><input id='vfe' placeholder='grayscale|sepia|invert|night|blur' size='16'><button onclick='doVfx()' style='background:#0d9488'>Start VFX</button><button onclick='doVfxCtrl()' style='background:#0284c7'>Update VFX</button><strong style='margin-left:8px'>Scene Macro:</strong><input id='scn' placeholder='alert' size='6'><input id='sca' placeholder='switch:pgm=cam1;caption:cam1|ON' size='18'><button onclick='doSaveScene()' style='background:#4f46e5'>Save</button><button onclick='doRunScene()' style='background:#7c3aed'>Run</button><strong style='margin-left:8px'>MCR Watchdog:</strong><input id='wdc' placeholder='pgm' size='5'><input id='wdp' placeholder='pri' size='5'><input id='wdf' placeholder='fb' size='5'><button onclick='doWatchdog()' style='background:#b91c1c'>Arm</button></div><div class='bar'><strong>Automation Scheduler:</strong><input id='shn' placeholder='job' size='6'><input id='sha' placeholder='switch:pgm=cam2' size='15'><input id='shd' placeholder='delay ms (1000)' size='9'><button onclick='doSched()' style='background:#059669'>Schedule</button><strong style='margin-left:8px'>EPG (<a href='/epg.xml' style='color:#93c5fd'>XMLTV</a>):</strong><input id='epc' placeholder='ch' size='5'><input id='ept' placeholder='Evening News' size='12'><button onclick='doEpg()' style='background:#0284c7'>Set EPG</button><strong style='margin-left:8px'>Policy:</strong><input id='pld' placeholder='allow referer' size='11'><input id='pli' placeholder='deny ip' size='9'><button onclick='doPol()' style='background:#b91c1c'>Apply</button></div><div class='bar'><strong>XuHead Avatar Studio:</strong><input id='avk' placeholder='avatar key' size='9' value='avatar'><select id='ave'><option>neutral</option><option>happy</option><option>warm</option><option>focused</option><option>surprised</option><option>serious</option></select><select id='avb'><option>studio</option><option>green</option><option>blue</option></select><input id='avy' placeholder='yaw' size='4' value='0'><input id='avp' placeholder='pitch' size='4' value='0'><button onclick='doAvatarCtrl()' style='background:#0891b2'>Update Avatar</button></div><div class='card' style='margin-bottom:16px'><div class='row'><strong>2x2 Live Multi-View Mosaic</strong><span id='reclist' style='font-size:12px;color:#93c5fd'>Recordings: loading...</span></div><img id='mv' src='/live/multiview.png' style='max-width:640px;width:100%;border-radius:8px;background:#0b1020'><div id='evlog' style='margin-top:8px;font-family:monospace;font-size:11px;color:#86efac;background:#0b1020;padding:8px;border-radius:6px;max-height:90px;overflow:auto'>SSE Event Log connected...</div></div><div id='list' class='grid'>Loading streams...</div><script>const qs=location.search||'';function escH(x){return String(x==null?'':x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;').replace(/'/g,'&#39;');}function qtail(){return qs?'&'+qs.slice(1):'';}async function kick(k){await fetch('/api/live/kick?key='+encodeURIComponent(k)+qtail(),{method:'POST'});refresh();}async function cue(k){const r=await fetch('/api/live/cue?key='+encodeURIComponent(k)+'&type=ad&dur=15&data=ad_break'+qtail(),{method:'POST'});const j=await r.json();alert(j.ok?('Cue '+j.id+' injected @ '+j.pts_ms+'ms'):'Cue failed');}async function clip(k){const r=await fetch('/api/live/clip?key='+encodeURIComponent(k)+'&sec=10'+qtail(),{method:'POST'});const j=await r.json();alert(j.ok?('Saved clip: '+j.path+' ('+j.video_frames+'v frames)'):'Clip failed');}async function qc(k){const r=await fetch('/api/live/qc?key='+encodeURIComponent(k)+qtail());const j=await r.json();alert(j.ok?('QC '+j.status+' luma='+j.luma_mean+' dev='+j.luma_dev+' freeze='+j.freeze_count):'QC unavailable');}async function aqc(k){const r=await fetch('/api/live/audio_qc?key='+encodeURIComponent(k)+qtail());const j=await r.json();alert(j.ok?('AudioQC '+j.status+' rms='+j.rms_dbfs+'dBFS peak='+j.peak_dbfs+'dBFS clip='+j.clip_samples):'AudioQC unavailable');}async function gopInfo(k){const r=await fetch('/api/live/gop?key='+encodeURIComponent(k)+qtail());const j=await r.json();alert(j.ok?('GOP vframes='+j.video_frames+' gop='+j.gop_interval_ms+'ms jitter='+j.jitter_ms+'ms av_drift='+j.av_drift_ms+'ms'):'GOP unavailable');}async function recStart(k){await fetch('/api/live/record_start?key='+encodeURIComponent(k)+qtail(),{method:'POST'});refresh();}async function recStop(k){await fetch('/api/live/record_stop?key='+encodeURIComponent(k)+qtail(),{method:'POST'});refresh();}async function doAdBreak(){const c=document.getElementById('adc').value,f=document.getElementById('adf').value,d=document.getElementById('add').value||'5';if(!c||!f)return;await fetch('/api/live/ad_break?channel='+encodeURIComponent(c)+'&ad_file='+encodeURIComponent(f)+'&dur='+encodeURIComponent(d)+qtail(),{method:'POST'});refresh();}async function doDub(){const o=document.getElementById('dbo').value,v=document.getElementById('dbv').value,a=document.getElementById('dba').value,b=document.getElementById('dbb').value;if(!o||!v)return;await fetch('/api/live/dub?output='+encodeURIComponent(o)+'&video='+encodeURIComponent(v)+'&audio_a='+encodeURIComponent(a)+'&audio_b='+encodeURIComponent(b)+qtail(),{method:'POST'});refresh();}async function doDubSw(t){const o=document.getElementById('dbo').value;if(!o)return;await fetch('/api/live/dub_switch?output='+encodeURIComponent(o)+'&track='+t+qtail(),{method:'POST'});}async function doVfx(){const o=document.getElementById('vfo').value,s=document.getElementById('vfs').value,e=document.getElementById('vfe').value||'none';if(!o||!s)return;await fetch('/api/live/vfx?output='+encodeURIComponent(o)+'&source='+encodeURIComponent(s)+'&effect='+encodeURIComponent(e)+qtail(),{method:'POST'});refresh();}async function doVfxCtrl(){const o=document.getElementById('vfo').value,e=document.getElementById('vfe').value||'none';if(!o)return;await fetch('/api/live/vfx_ctrl?output='+encodeURIComponent(o)+'&effect='+encodeURIComponent(e)+qtail(),{method:'POST'});}async function doSaveScene(){const n=document.getElementById('scn').value,a=document.getElementById('sca').value;if(!n||!a)return;await fetch('/api/live/scene?name='+encodeURIComponent(n)+'&actions='+encodeURIComponent(a)+qtail(),{method:'POST'});}async function doRunScene(){const n=document.getElementById('scn').value;if(!n)return;await fetch('/api/live/scene_run?name='+encodeURIComponent(n)+qtail(),{method:'POST'});refresh();}async function doWatchdog(){const c=document.getElementById('wdc').value,p=document.getElementById('wdp').value,f=document.getElementById('wdf').value;if(!c||!p||!f)return;await fetch('/api/live/watchdog?channel='+encodeURIComponent(c)+'&primary='+encodeURIComponent(p)+'&fallback='+encodeURIComponent(f)+'&check_silence=1'+qtail(),{method:'POST'});}async function doSched(){const n=document.getElementById('shn').value,a=document.getElementById('sha').value,d=document.getElementById('shd').value||'0';if(!n||!a)return;await fetch('/api/live/schedule?name='+encodeURIComponent(n)+'&action='+encodeURIComponent(a)+'&delay_ms='+encodeURIComponent(d)+qtail(),{method:'POST'});}async function doEpg(){const c=document.getElementById('epc').value,t=document.getElementById('ept').value;if(!c||!t)return;await fetch('/api/live/epg?channel='+encodeURIComponent(c)+'&title='+encodeURIComponent(t)+qtail(),{method:'POST'});}async function doPol(){const r=document.getElementById('pld').value,ip=document.getElementById('pli').value;let u='/api/live/policy?';if(r)u+='allow_referer='+encodeURIComponent(r)+'&';if(ip)u+='deny_ip='+encodeURIComponent(ip);await fetch(u+qtail(),{method:'POST'});}async function rpt(k){const r=await fetch('/api/live/report?key='+encodeURIComponent(k)+qtail());const j=await r.json();alert(JSON.stringify(j,null,2));}async function signUrl(k){const r=await fetch('/api/live/sign?key='+encodeURIComponent(k)+'&action=play&ttl=60'+qtail());const j=await r.json();alert(j.ok?('Signed FLV: '+j.flv):('Sign error: '+(j.error||'forbidden')));}async function doPull(){const k=document.getElementById('pk').value,u=document.getElementById('pu').value;if(!k||!u)return;await fetch('/api/live/pull?key='+encodeURIComponent(k)+'&source='+encodeURIComponent(u)+qtail(),{method:'POST'});refresh();}async function doSwitch(){const c=document.getElementById('sc').value,s=document.getElementById('ss').value,f=document.getElementById('sf').value;if(!c||!s)return;await fetch('/api/live/switch?channel='+encodeURIComponent(c)+'&source='+encodeURIComponent(s)+'&fallback='+encodeURIComponent(f)+qtail(),{method:'POST'});refresh();}async function doDelay(){const c=document.getElementById('dc').value,s=document.getElementById('ds').value,sec=document.getElementById('dt').value||'3';if(!c||!s)return;await fetch('/api/live/delay?channel='+encodeURIComponent(c)+'&source='+encodeURIComponent(s)+'&sec='+encodeURIComponent(sec)+qtail(),{method:'POST'});refresh();}async function doDump(){const c=document.getElementById('dc').value;if(!c)return;await fetch('/api/live/delay_dump?channel='+encodeURIComponent(c)+qtail(),{method:'POST'});}async function doTc(){const k=document.getElementById('tk').value,sp=document.getElementById('ts').value||'180p:300';if(!k)return;await fetch('/api/live/transcode?key='+encodeURIComponent(k)+'&specs='+encodeURIComponent(sp)+qtail(),{method:'POST'});refresh();}async function doCap(){const k=document.getElementById('ck').value,m=document.getElementById('cm').value;if(!k||!m)return;await fetch('/api/live/caption?key='+encodeURIComponent(k)+'&text='+encodeURIComponent(m)+qtail(),{method:'POST'});}async function doComp(){const o=document.getElementById('co').value,m=document.getElementById('cm1').value,s=document.getElementById('cm2').value,l=document.getElementById('cl').value||'pip';if(!o||!m)return;await fetch('/api/live/compose?output='+encodeURIComponent(o)+'&main='+encodeURIComponent(m)+'&sub='+encodeURIComponent(s)+'&layout='+encodeURIComponent(l)+qtail(),{method:'POST'});refresh();}async function doSlate(){const k=document.getElementById('slk').value,t=document.getElementById('slt').value||'STAND BY';if(!k)return;await fetch('/api/live/slate?key='+encodeURIComponent(k)+'&text='+encodeURIComponent(t)+qtail(),{method:'POST'});refresh();}async function doPlayout(){const k=document.getElementById('plk').value,f=document.getElementById('plf').value;if(!k||!f)return;await fetch('/api/live/playout?key='+encodeURIComponent(k)+'&files='+encodeURIComponent(f)+qtail(),{method:'POST'});refresh();}async function doPlaySkip(){const k=document.getElementById('plk').value;if(!k)return;await fetch('/api/live/playout_skip?key='+encodeURIComponent(k)+qtail(),{method:'POST'});refresh();}async function doOvl(){const o=document.getElementById('gxo').value,s=document.getElementById('gxs').value,t=document.getElementById('gxt').value;if(!o||!s)return;await fetch('/api/live/overlay?output='+encodeURIComponent(o)+'&source='+encodeURIComponent(s)+'&text='+encodeURIComponent(t)+'&tc=1'+qtail(),{method:'POST'});refresh();}async function doOvlUpd(){const o=document.getElementById('gxo').value,t=document.getElementById('gxt').value;if(!o)return;await fetch('/api/live/overlay_update?output='+encodeURIComponent(o)+'&text='+encodeURIComponent(t)+'&visible=1'+qtail(),{method:'POST'});}async function doAfx(){const o=document.getElementById('axo').value,s=document.getElementById('axs').value,g=document.getElementById('axg').value||'0';if(!o||!s)return;await fetch('/api/live/audio_fx?output='+encodeURIComponent(o)+'&source='+encodeURIComponent(s)+'&gain_db='+encodeURIComponent(g)+qtail(),{method:'POST'});refresh();}async function doMute(m){const o=document.getElementById('axo').value,g=document.getElementById('axg').value||'0';if(!o)return;await fetch('/api/live/audio_ctrl?output='+encodeURIComponent(o)+'&mute='+m+'&gain_db='+encodeURIComponent(g)+qtail(),{method:'POST'});}async function doAvatarCtrl(){const k=document.getElementById('avk').value||'avatar',e=document.getElementById('ave').value,b=document.getElementById('avb').value,y=document.getElementById('avy').value||'0',p=document.getElementById('avp').value||'0';await fetch('/api/live/avatar_ctrl?key='+encodeURIComponent(k)+'&emotion='+encodeURIComponent(e)+'&bg='+encodeURIComponent(b)+'&yaw='+encodeURIComponent(y)+'&pitch='+encodeURIComponent(p)+qtail(),{method:'POST'});}try{const es=new EventSource('/api/live/events'+qs);const evBox=document.getElementById('evlog');['publish','unpublish','switch','cue','caption','dump','slate','compose','playout','overlay','audio_fx','audio_ctrl','avatar_ctrl'].forEach(ev=>es.addEventListener(ev,e=>{const l=document.createElement('div');l.textContent='['+ev+'] '+e.data;evBox.prepend(l);while(evBox.children.length>8)evBox.removeChild(evBox.lastChild);}));}catch(_){}async function refresh(){try{const [r,rc,rr,rp]=await Promise.all([fetch('/api/live/stats'+qs),fetch('/api/live/channels'+qs),fetch('/api/live/recordings'+qs),fetch('/api/live/playout'+qs)]);const d=await r.json();const chs=await rc.json();const recs=await rr.json();const pls=await rp.json();const ts=Date.now();document.getElementById('mv').src='/live/multiview.png'+(qs?(qs+'&t='+ts):('?t='+ts));document.getElementById('chinfo').textContent=chs.length?('Channels: '+chs.map(c=>c.channel+'='+c.active_source+(c.fallback_source?'(fb:'+c.fallback_source+')':'')).join(', ')):'';document.getElementById('plinfo').textContent=pls.length?('Playout: '+pls.map(p=>p.key+'['+p.current_idx+'/'+p.total_items+']').join(', ')):'';document.getElementById('reclist').innerHTML='Recordings ('+recs.length+'): '+recs.slice(0,5).map(x=>'<a style=\"color:#93c5fd\" href=\"'+escH(x.url+qs)+'\">'+escH(x.name)+'</a>').join(' · ');el.innerHTML=d.map(function(s){const cls=(!s.active?'off':(s.health==='stalled'?'warn':'on'));const lbl=(s.active?(s.health?s.health.toUpperCase():'LIVE'):'STOPPED');const sk=escH(s.stream),ek=encodeURIComponent(s.stream),dh=' data-k=\"'+sk+'\"';return '<div class=\"card\"><div class=\"row\"><strong>'+sk+'</strong>'+'<span class=\"badge '+cls+'\">'+escH(lbl)+'</span></div>'+(s.active?'<img src=\"/live/'+ek+'.png'+(qs?(qs+'&t='+ts):('?t='+ts))+'\" style=\"width:100%;border-radius:6px;margin-bottom:4px;background:#0b1020\" onerror=\"this.style.display=\\'none\\'\">' : '')+(s.active?'<img src=\"/live/'+ek+'_strip.png'+(qs?(qs+'&t='+ts):('?t='+ts))+'\" style=\"width:100%;border-radius:6px;margin-bottom:4px;background:#0b1020\" onerror=\"this.style.display=\\'none\\'\">' : '')+(s.active?'<img src=\"/live/'+ek+'_wave.png'+(qs?(qs+'&t='+ts):('?t='+ts))+'\" style=\"width:100%;border-radius:6px;margin-bottom:8px;background:#0b1020\" onerror=\"this.style.display=\\'none\\'\">' : '')+'<div class=\"row\"><span>'+escH(s.vcodec)+'/'+escH(s.acodec)+' · '+escH(s.fps)+' fps · '+escH(s.kbps)+' kbps</span><span>viewers: '+escH(s.viewers)+' · gop: '+escH(s.gop_interval_ms||0)+'ms</span></div>'+'<code>HTTP-FLV: /live/'+ek+'.flv'+escH(qs)+' · MJPEG: /live/'+ek+'.mjpeg'+escH(qs)+'</code>'+'<code>HTTP-fMP4: /live/'+ek+'.mp4'+escH(qs)+' · WS-fMP4: /ws/live/'+ek+'.mp4'+escH(qs)+'</code>'+'<code>LL-HLS: /hls/'+ek+'/live.m3u8'+escH(qs)+' · DASH: /dash/'+ek+'/live.mpd'+escH(qs)+'</code>'+(s.active?'<div style=\"display:flex;gap:6px;margin-top:8px;flex-wrap:wrap\"><a href=\"/player/'+ek+escH(qs)+'\" style=\"background:#059669;color:#fff;padding:6px 10px;border-radius:6px;text-decoration:none;font-size:12px\">Player</a><button'+dh+' onclick=\"qc(this.dataset.k)\" style=\"background:#0f766e\">QC</button><button'+dh+' onclick=\"aqc(this.dataset.k)\" style=\"background:#0d9488\">AudioQC</button><button'+dh+' onclick=\"gopInfo(this.dataset.k)\" style=\"background:#6366f1\">GOP</button><button'+dh+' onclick=\"rpt(this.dataset.k)\" style=\"background:#4f46e5\">Report</button><button'+dh+' onclick=\"recStart(this.dataset.k)\" style=\"background:#15803d\">Rec</button><button'+dh+' onclick=\"recStop(this.dataset.k)\" style=\"background:#991b1b\">StopRec</button><button'+dh+' onclick=\"signUrl(this.dataset.k)\" style=\"background:#0284c7\">SignURL</button><button'+dh+' onclick=\"clip(this.dataset.k)\" style=\"background:#2563eb\">Clip</button><button'+dh+' onclick=\"cue(this.dataset.k)\" style=\"background:#d97706\">Cue</button><button'+dh+' onclick=\"kick(this.dataset.k)\">Kick</button></div>':'')+'</div>';}).join('');}catch(e){document.getElementById('list').textContent='Error: '+e;}}refresh();setInterval(refresh,1500);</script></body></html>"
 }
 
 fn hls_mime_type(fname &string) string {
@@ -1838,80 +1673,82 @@ fn peer_ip_from_conn(hc &HttpConn) string {
     << live.strip_host_port(&raw)
 }
 
-fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_token string, verbose bool, done_ch chan int) {
-    $req := ""
-    for _ in 0:16 {
-        chunk := hconn_read(&hc, 2048) >>> (e) {
-            _ := e.msg()
-            <-
-        }
-        if chunk.len == 0 { <- }
-        req = req + chunk
-        if strings.contains(&req, "\r\n\r\n") || req.len >= 16384 { <- }
+fn is_cross_origin_browser_get_csrf(req &string, target &string) bool {
+    if !strings.has_prefix(req, "GET ") { << false }
+    if !strings.has_prefix(target, "/api/live/") { << false }
+    t := *target + ""
+    if t == "/api/live/stats" || t == "/api/live/events" || t == "/api/live/sign" ||
+       t == "/api/live/report" || t == "/api/live/epg" || t == "/api/live/schedules" ||
+       t == "/api/live/qc" || t == "/api/live/audio_qc" || t == "/api/live/gop" ||
+       t == "/api/live/record_status" || t == "/api/live/ad_status" ||
+       t == "/api/live/scenes" || t == "/api/live/watchdogs" || t == "/api/live/captions" ||
+       t == "/api/live/avatar_state" || t == "/api/live/snapshot" {
+        << false
     }
-    raw_target := parse_req_raw_target(&req)
-    pq := split_path_and_query(&raw_target)
-    target := pq[0] + ""
-    query := pq[1] + ""
-    req_ref := extract_http_header(&req, "referer")
-    peer_ip := peer_ip_from_conn(&hc)
-    $req_ip := peer_ip + ""
-    if (peer_ip == "127.0.0.1" || peer_ip == "::1") && os.getenv("XUM_TRUST_PROXY") == "1" {
-        xff := extract_http_header(&req, "x-forwarded-for")
-        if xff.len > 0 {
-            cpos := strings.index_of(&xff, ",")
-            if cpos > 0 { req_ip = strings.trim_space(&(xff[0:cpos] + "")) }
-            else { req_ip = strings.trim_space(&xff) }
-        } else {
-            xri := strings.trim_space(&extract_http_header(&req, "x-real-ip"))
-            if xri.len > 0 { req_ip = xri }
+    raw_sfs := extract_http_header(req, "sec-fetch-site")
+    tr_sfs := strings.trim_space(&raw_sfs)
+    sfs := strings.to_lower(&tr_sfs)
+    if sfs == "cross-site" { << true }
+    raw_org := extract_http_header(req, "origin")
+    origin := strings.trim_space(&raw_org)
+    if origin.len > 0 {
+        raw_host := extract_http_header(req, "host")
+        host := strings.trim_space(&raw_host)
+        if host.len > 0 && !strings.has_suffix(&origin, host + "") && !strings.contains(&origin, "://" + host + "/") {
+            << true
         }
     }
-    $media_root := hls_root + ""
-    if media_root.len == 0 { media_root = "." }
+    << false
+}
 
-    if target == "/" || target == "/dashboard" {
-        body := live_dashboard_html()
-        ok := send_http_simple(&hc, "200 OK", "text/html; charset=utf-8", "", &body)
-        done_ch <- ok
-        <<
-    }
-    if strings.has_prefix(&target, "/player/") || strings.has_prefix(&target, "/play/") {
-        $pref := 8
-        if strings.has_prefix(&target, "/play/") { pref = 6 }
-        key := target[pref:target.len] + ""
-        if key.len == 0 {
-            done_ch <- send_http_simple(&hc, "400 Bad Request", "text/plain", "", &"missing key")
-            <<
-        }
-        body := live_player_html(key + "", query + "")
-        done_ch <- send_http_simple(&hc, "200 OK", "text/html; charset=utf-8", "", &body)
-        <<
-    }
-    if target == "/epg.xml" {
-        if !http_auth_ok_action(&hub, &auth_token, &query, "play", "") {
-            done_ch <- send_http_simple(&hc, "403 Forbidden", "text/plain", "", &"forbidden")
-            <<
-        }
-        body := hub.epg_xmltv()
-        done_ch <- send_http_simple(&hc, "200 OK", "application/xml; charset=utf-8", "Cache-Control: no-cache\r\n", &body)
-        <<
-    }
-    if target == "/healthz" {
-        ok := send_http_simple(&hc, "200 OK", "text/plain", "", &"ok\n")
-        done_ch <- ok
-        <<
-    }
-    if target == "/metrics" {
-        if !http_auth_ok_action(&hub, &auth_token, &query, "play", "") {
-            done_ch <- send_http_simple(&hc, "403 Forbidden", "text/plain", "", &"forbidden")
-            <<
-        }
-        body := hub.prometheus_metrics()
-        ok := send_http_simple(&hc, "200 OK", "text/plain; version=0.0.4; charset=utf-8", "", &body)
-        done_ch <- ok
-        <<
-    }
+
+fn is_httpflv_group_a(target &string) bool {
+    t := *target + ""
+    << t == "/api/live/stats" || t == "/api/live/streams" ||
+       t == "/api/live/stream" || strings.has_prefix(target, "/api/live/streams/") ||
+       t == "/api/live/kick" || t == "/api/live/cue" || t == "/api/live/cues" ||
+       t == "/api/live/channels" || t == "/api/live/switch" || t == "/api/live/unswitch" ||
+       t == "/api/live/pull" || t == "/api/live/unpull" ||
+       t == "/api/live/multiview.png" || t == "/live/multiview.png" ||
+       t == "/api/live/recordings" || strings.has_prefix(target, "/recordings/") ||
+       t == "/api/live/caption" || t == "/api/live/captions" || strings.has_suffix(target, ".vtt") ||
+       t == "/api/live/transcode" || t == "/api/live/untranscode" ||
+       t == "/api/live/delay" || t == "/api/live/delay_dump" || t == "/api/live/undelay" ||
+       t == "/api/live/qc" || t == "/api/live/compose" || t == "/api/live/uncompose" ||
+       t == "/api/live/slate" || t == "/api/live/unslate"
+}
+
+fn is_httpflv_group_b(target &string) bool {
+    t := *target + ""
+    << t == "/api/live/events" || t == "/api/live/sign" || t == "/api/live/report" ||
+       t == "/api/live/epg" || t == "/api/live/schedules" || t == "/api/live/schedule" ||
+       t == "/api/live/unschedule" || t == "/api/live/policy" || t == "/api/live/audio_qc" ||
+       t == "/api/live/gop" || t == "/api/live/record_status" || t == "/api/live/record_start" ||
+       t == "/api/live/record_stop" || t == "/api/live/ad_status" || t == "/api/live/ad_break" ||
+       t == "/api/live/dub" || t == "/api/live/dub_switch" || t == "/api/live/undub"
+}
+
+fn is_httpflv_group_c(target &string) bool {
+    if strings.has_prefix(target, "/hls/") || strings.has_prefix(target, "/dash/") { << false }
+    t := *target + ""
+    << t == "/api/live/playout" || t == "/api/live/playout_skip" || t == "/api/live/playout_append" || t == "/api/live/unplayout" ||
+       t == "/api/live/overlay" || t == "/api/live/overlay_update" || t == "/api/live/unoverlay" ||
+       t == "/api/live/audio_fx" || t == "/api/live/audio_ctrl" || t == "/api/live/unaudio_fx" ||
+       t == "/api/live/avatar_ctrl" || t == "/api/live/avatar_state" ||
+       t == "/api/live/vfx" || t == "/api/live/vfx_ctrl" || t == "/api/live/unvfx" ||
+       t == "/api/live/scenes" || t == "/api/live/scene" || t == "/api/live/scene_run" || t == "/api/live/scene_delete" ||
+       t == "/api/live/watchdogs" || t == "/api/live/watchdog" || t == "/api/live/unwatchdog" ||
+       strings.has_suffix(target, ".mjpeg") || strings.has_suffix(target, "_wave.png") || strings.has_suffix(target, "_strip.png") ||
+       t == "/api/live/snapshot" || strings.has_suffix(target, ".png") || strings.has_suffix(target, ".jpg") ||
+       t == "/api/live/clip" || t == "/api/live/forward" || t == "/api/live/unforward"
+}
+
+fn is_httpflv_hls_ts_mp4(target &string) bool {
+    << strings.has_prefix(target, "/hls/") || strings.has_prefix(target, "/dash/") ||
+       strings.has_suffix(target, ".ts") || strings.has_suffix(target, ".mp4")
+}
+
+fn httpflv_api_a1_1(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
     if target == "/api/live/stats" || target == "/api/live/streams" {
         if !http_auth_ok_action(&hub, &auth_token, &query, "play", "") {
             done_ch <- send_http_simple(&hc, "403 Forbidden", "text/plain", "", &"forbidden")
@@ -1962,6 +1799,9 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
         }
         <<
     }
+}
+
+fn httpflv_api_a1_2(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
     if target == "/api/live/cue" || target == "/api/live/cues" {
         key := extract_http_query_param(&query, "key")
         $act := "play"
@@ -2036,6 +1876,17 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
         done_ch <- send_http_simple(&hc, "200 OK", "application/json", "", &body)
         <<
     }
+}
+
+fn httpflv_api_a1(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
+    if (target == "/api/live/stats" || target == "/api/live/streams") || (target == "/api/live/stream" || strings.has_prefix(&target, "/api/live/streams/")) || (target == "/api/live/kick") {
+        httpflv_api_a1_1(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+        <<
+    }
+    httpflv_api_a1_2(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+}
+
+fn httpflv_api_a2_1(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
     if target == "/api/live/pull" || target == "/api/live/unpull" {
         key := extract_http_query_param(&query, "key")
         if !http_auth_ok_action(&hub, &auth_token, &query, "publish", key + "") {
@@ -2077,6 +1928,9 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
         done_ch <- send_http_bytes(&hc, "200 OK", "image/png", "Cache-Control: no-cache\r\n", &img_bytes)
         <<
     }
+}
+
+fn httpflv_api_a2_2(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
     if target == "/api/live/recordings" {
         if !http_auth_ok_action(&hub, &auth_token, &query, "play", "") {
             done_ch <- send_http_simple(&hc, "403 Forbidden", "text/plain", "", &"forbidden")
@@ -2151,6 +2005,17 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
         done_ch <- send_http_simple(&hc, "200 OK", "application/json", "", &body)
         <<
     }
+}
+
+fn httpflv_api_a2(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
+    if (target == "/api/live/pull" || target == "/api/live/unpull") || (target == "/api/live/multiview.png" || target == "/live/multiview.png") {
+        httpflv_api_a2_1(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+        <<
+    }
+    httpflv_api_a2_2(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+}
+
+fn httpflv_api_a3_1(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
     if target == "/api/live/transcode" || target == "/api/live/untranscode" {
         key := extract_http_query_param(&query, "key")
         if !http_auth_ok_action(&hub, &auth_token, &query, "publish", key + "") {
@@ -2206,12 +2071,17 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
             <<
         }
         sec_s := extract_http_query_param(&query, "sec")
-        sec_n := parse_http_int(&sec_s, 3)
+        $sec_n := parse_http_int(&sec_s, 3)
+        if sec_n < 1 { sec_n = 1 }
+        if sec_n > 300 { sec_n = 300 }
         did := hub.add_delay_channel(ch + "", src + "", sec_n * 1000)
         body := "{\"ok\":true,\"id\":" + strconv.itoa(did) + ",\"channel\":\"" + live.json_escape(&ch) + "\",\"source\":\"" + live.json_escape(&src) + "\",\"sec\":" + strconv.itoa(sec_n) + "}"
         done_ch <- send_http_simple(&hc, "200 OK", "application/json", "", &body)
         <<
     }
+}
+
+fn httpflv_api_a3_2(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
     if target == "/api/live/qc" {
         key := extract_http_query_param(&query, "key")
         if !http_auth_ok_action(&hub, &auth_token, &query, "play", key + "") {
@@ -2309,6 +2179,35 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
         done_ch <- send_http_simple(&hc, "200 OK", "application/json", "", &body)
         <<
     }
+}
+
+fn httpflv_api_a3(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
+    if (target == "/api/live/transcode" || target == "/api/live/untranscode") || (target == "/api/live/delay" || target == "/api/live/delay_dump" || target == "/api/live/undelay") {
+        httpflv_api_a3_1(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+        <<
+    }
+    httpflv_api_a3_2(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+}
+
+fn httpflv_api_group_a(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
+    if target == "/api/live/stats" || target == "/api/live/streams" || target == "/api/live/stream" ||
+       strings.has_prefix(&target, "/api/live/streams/") || target == "/api/live/kick" ||
+       target == "/api/live/cue" || target == "/api/live/cues" || target == "/api/live/channels" ||
+       target == "/api/live/switch" || target == "/api/live/unswitch" {
+        httpflv_api_a1(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+        <<
+    }
+    if target == "/api/live/pull" || target == "/api/live/unpull" ||
+       target == "/api/live/multiview.png" || target == "/live/multiview.png" ||
+       target == "/api/live/recordings" || strings.has_prefix(&target, "/recordings/") ||
+       target == "/api/live/caption" || target == "/api/live/captions" || strings.has_suffix(&target, ".vtt") {
+        httpflv_api_a2(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+        <<
+    }
+    httpflv_api_a3(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+}
+
+fn httpflv_api_b1_1(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
     if target == "/api/live/events" {
         if !http_auth_ok_action(&hub, &auth_token, &query, "play", "") {
             done_ch <- send_http_simple(&hc, "403 Forbidden", "text/plain", "", &"forbidden")
@@ -2316,11 +2215,7 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
         }
         since_s := extract_http_query_param(&query, "since")
         $last_id := parse_http_int(&since_s, 0)
-        sse_hdr := "HTTP/1.1 200 OK\r\n" +
-                   "Content-Type: text/event-stream\r\n" +
-                   "Cache-Control: no-cache\r\n" +
-                   "Access-Control-Allow-Origin: *\r\n" +
-                   "Connection: keep-alive\r\n\r\n"
+        sse_hdr := "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nAccess-Control-Allow-Origin: *\r\nConnection: keep-alive\r\n\r\n"
         _ := hconn_write_text(&hc, sse_hdr) >>> (e) {
             _ := e.msg()
             hconn_close_quiet(&hc)
@@ -2336,9 +2231,7 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
                 ev := &evs[ei]
                 last_id = ev.id
                 ev_name := live.sanitize_stream_key(&ev.event)
-                msg := "id: " + strconv.itoa(ev.id) + "\n" +
-                       "event: " + ev_name + "\n" +
-                       "data: {\"id\":" + strconv.itoa(ev.id) + ",\"ts_ms\":" + strconv.itoa(ev.ts_ms) +
+                msg := "id: " + strconv.itoa(ev.id) + "\nevent: " + ev_name + "\ndata: {\"id\":" + strconv.itoa(ev.id) + ",\"ts_ms\":" + strconv.itoa(ev.ts_ms) +
                        ",\"event\":\"" + live.json_escape(&ev.event) + "\",\"stream\":\"" + live.json_escape(&ev.stream) +
                        "\",\"detail\":\"" + live.json_escape(&ev.detail) + "\"}\n\n"
                 _ := hconn_write_text(&hc, msg) >>> (e) {
@@ -2402,6 +2295,9 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
         done_ch <- send_http_simple(&hc, "200 OK", "application/json", "Cache-Control: no-cache\r\n", &body)
         <<
     }
+}
+
+fn httpflv_api_b1_2(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
     if target == "/api/live/report" {
         key := extract_http_query_param(&query, "key")
         if !http_auth_ok_action(&hub, &auth_token, &query, "play", key + "") {
@@ -2467,6 +2363,17 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
         done_ch <- send_http_simple(&hc, "200 OK", "application/json", "", &body)
         <<
     }
+}
+
+fn httpflv_api_b1(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
+    if (target == "/api/live/events") || (target == "/api/live/sign") {
+        httpflv_api_b1_1(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+        <<
+    }
+    httpflv_api_b1_2(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+}
+
+fn httpflv_api_b2(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
     if target == "/api/live/schedules" {
         if !http_auth_ok_action(&hub, &auth_token, &query, "play", "") {
             done_ch <- send_http_simple(&hc, "403 Forbidden", "text/plain", "", &"forbidden")
@@ -2572,6 +2479,9 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
         }
         <<
     }
+}
+
+fn httpflv_api_b3_1(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
     if target == "/api/live/record_status" {
         if !http_auth_ok_action(&hub, &auth_token, &query, "play", "") {
             done_ch <- send_http_simple(&hc, "403 Forbidden", "text/plain", "", &"forbidden")
@@ -2616,6 +2526,9 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
         done_ch <- send_http_simple(&hc, "200 OK", "application/json", "", &body)
         <<
     }
+}
+
+fn httpflv_api_b3_2(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
     if target == "/api/live/ad_status" {
         if !http_auth_ok_action(&hub, &auth_token, &query, "play", "") {
             done_ch <- send_http_simple(&hc, "403 Forbidden", "text/plain", "", &"forbidden")
@@ -2688,6 +2601,31 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
         done_ch <- send_http_simple(&hc, "200 OK", "application/json", "", &body)
         <<
     }
+}
+
+fn httpflv_api_b3(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
+    if (target == "/api/live/record_status") || (target == "/api/live/record_start" || target == "/api/live/record_stop") {
+        httpflv_api_b3_1(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+        <<
+    }
+    httpflv_api_b3_2(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+}
+
+fn httpflv_api_group_b(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
+    if target == "/api/live/events" || target == "/api/live/sign" ||
+       target == "/api/live/report" || target == "/api/live/epg" {
+        httpflv_api_b1(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+        <<
+    }
+    if target == "/api/live/schedules" || target == "/api/live/schedule" || target == "/api/live/unschedule" ||
+       target == "/api/live/policy" || target == "/api/live/audio_qc" || target == "/api/live/gop" {
+        httpflv_api_b2(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+        <<
+    }
+    httpflv_api_b3(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+}
+
+fn httpflv_api_c1_1(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
     if target == "/api/live/playout" || target == "/api/live/playout_skip" || target == "/api/live/playout_append" || target == "/api/live/unplayout" {
         key := extract_http_query_param(&query, "key")
         if target == "/api/live/playout" && !strings.has_prefix(&req, "POST ") && key.len == 0 {
@@ -2779,6 +2717,9 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
         done_ch <- send_http_simple(&hc, "200 OK", "application/json", "", &body)
         <<
     }
+}
+
+fn httpflv_api_c1_2(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
     if target == "/api/live/overlay" || target == "/api/live/overlay_update" || target == "/api/live/unoverlay" {
         out_k := extract_http_query_param(&query, "output")
         if !http_auth_ok_action(&hub, &auth_token, &query, "publish", out_k + "") {
@@ -2842,6 +2783,17 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
         done_ch <- send_http_simple(&hc, "200 OK", "application/json", "", &body)
         <<
     }
+}
+
+fn httpflv_api_c1(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
+    if (target == "/api/live/playout" || target == "/api/live/playout_skip" || target == "/api/live/playout_append" || target == "/api/live/unplayout") {
+        httpflv_api_c1_1(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+        <<
+    }
+    httpflv_api_c1_2(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+}
+
+fn httpflv_api_c2_1(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
     if target == "/api/live/audio_fx" || target == "/api/live/audio_ctrl" || target == "/api/live/unaudio_fx" {
         out_k := extract_http_query_param(&query, "output")
         if !http_auth_ok_action(&hub, &auth_token, &query, "publish", out_k + "") {
@@ -2891,6 +2843,46 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
         aid := hub.add_audio_fx(out_k + "", src_k + "", gdb, is_mute, bgm_p + "", bgm_pct, kbps)
         body := "{\"ok\":true,\"id\":" + strconv.itoa(aid) + ",\"output\":\"" + live.json_escape(&out_k) + "\",\"source\":\"" + live.json_escape(&src_k) + "\"}"
         done_ch <- send_http_simple(&hc, "200 OK", "application/json", "", &body)
+        <<
+    }
+    if target == "/api/live/avatar_ctrl" {
+        key_k := extract_http_query_param(&query, "key")
+        if !http_auth_ok_action(&hub, &auth_token, &query, "publish", key_k + "") {
+            done_ch <- send_http_simple(&hc, "403 Forbidden", "text/plain", "", &"forbidden")
+            <<
+        }
+        $eff_k := key_k + ""
+        if eff_k.len == 0 { eff_k = "avatar" }
+        emo := extract_http_query_param(&query, "emotion")
+        bg := extract_http_query_param(&query, "bg")
+        ys := extract_http_query_param(&query, "yaw")
+        ps := extract_http_query_param(&query, "pitch")
+        js := extract_http_query_param(&query, "jaw")
+        ss := extract_http_query_param(&query, "smile")
+        c := hub.set_avatar_ctrl(eff_k + "", emo + "", bg + "",
+                                 parse_http_int(&ys, 0), parse_http_int(&ps, 0),
+                                 parse_http_int(&js, -1), parse_http_int(&ss, -1))
+        body := "{\"ok\":true,\"state\":" + hub.avatar_ctrl_json(&c) + "}"
+        done_ch <- send_http_simple(&hc, "200 OK", "application/json", "Cache-Control: no-cache\r\n", &body)
+        <<
+    }
+}
+
+fn httpflv_api_c2_2(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
+    if target == "/api/live/avatar_state" {
+        key_k := extract_http_query_param(&query, "key")
+        if !http_auth_ok_action(&hub, &auth_token, &query, "play", key_k + "") {
+            done_ch <- send_http_simple(&hc, "403 Forbidden", "text/plain", "", &"forbidden")
+            <<
+        }
+        $body := ""
+        if key_k.len > 0 {
+            c := hub.get_avatar_ctrl(key_k + "")
+            body = hub.avatar_ctrl_json(&c)
+        } else {
+            body = hub.avatar_ctrls_json()
+        }
+        done_ch <- send_http_simple(&hc, "200 OK", "application/json", "Cache-Control: no-cache\r\n", &body)
         <<
     }
     if target == "/api/live/vfx" || target == "/api/live/vfx_ctrl" || target == "/api/live/unvfx" {
@@ -2947,6 +2939,17 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
         done_ch <- send_http_simple(&hc, "200 OK", "application/json", "", &body)
         <<
     }
+}
+
+fn httpflv_api_c2(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
+    if (target == "/api/live/audio_fx" || target == "/api/live/audio_ctrl" || target == "/api/live/unaudio_fx") || (target == "/api/live/avatar_ctrl") {
+        httpflv_api_c2_1(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+        <<
+    }
+    httpflv_api_c2_2(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+}
+
+fn httpflv_api_c3_1(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
     if target == "/api/live/scenes" {
         if !http_auth_ok_action(&hub, &auth_token, &query, "play", "") {
             done_ch <- send_http_simple(&hc, "403 Forbidden", "text/plain", "", &"forbidden")
@@ -3005,6 +3008,9 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
         done_ch <- send_http_simple(&hc, "200 OK", "application/json", "", &body)
         <<
     }
+}
+
+fn httpflv_api_c3_2(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
     if target == "/api/live/watchdogs" {
         if !http_auth_ok_action(&hub, &auth_token, &query, "play", "") {
             done_ch <- send_http_simple(&hc, "403 Forbidden", "text/plain", "", &"forbidden")
@@ -3051,6 +3057,17 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
         done_ch <- send_http_simple(&hc, "200 OK", "application/json", "", &body)
         <<
     }
+}
+
+fn httpflv_api_c3(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
+    if (target == "/api/live/scenes") || (target == "/api/live/scene" || target == "/api/live/scene_run" || target == "/api/live/scene_delete") {
+        httpflv_api_c3_1(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+        <<
+    }
+    httpflv_api_c3_2(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+}
+
+fn httpflv_api_c4_1(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
     if strings.has_suffix(&target, ".mjpeg") {
         key := extract_live_stream_key(&target, &".mjpeg")
         if !http_auth_ok_action(&hub, &auth_token, &query, "play", key + "") {
@@ -3078,11 +3095,7 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
         if mfps < 1 { mfps = 1 }
         if mfps > 10 { mfps = 10 }
         sleep_ms := 1000 / mfps
-        m_hdr := "HTTP/1.1 200 OK\r\n" +
-                 "Content-Type: multipart/x-mixed-replace; boundary=xumframe\r\n" +
-                 "Cache-Control: no-cache\r\n" +
-                 "Access-Control-Allow-Origin: *\r\n" +
-                 "Connection: close\r\n\r\n"
+        m_hdr := "HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=xumframe\r\nCache-Control: no-cache\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
         _ := hconn_write_text(&hc, m_hdr) >>> (e) {
             _ := e.msg()
             hconn_close_quiet(&hc)
@@ -3158,6 +3171,9 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
         done_ch <- send_http_bytes(&hc, "200 OK", "image/png", "Cache-Control: no-cache\r\n", &img_bytes)
         <<
     }
+}
+
+fn httpflv_api_c4_2(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
     if target == "/api/live/snapshot" || strings.has_suffix(&target, ".png") || strings.has_suffix(&target, ".jpg") {
         $key := extract_http_query_param(&query, "key")
         $as_jpg := strings.has_suffix(&target, ".jpg")
@@ -3193,7 +3209,7 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
     }
     if target == "/api/live/clip" {
         key := extract_http_query_param(&query, "key")
-        if !http_auth_ok_action(&hub, &auth_token, &query, "play", key + "") {
+        if !http_auth_ok_action(&hub, &auth_token, &query, "publish", key + "") {
             done_ch <- send_http_simple(&hc, "403 Forbidden", "text/plain", "", &"forbidden")
             <<
         }
@@ -3246,7 +3262,37 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
         done_ch <- send_http_simple(&hc, "200 OK", "application/json", "", &body)
         <<
     }
+}
 
+fn httpflv_api_c4(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
+    if (strings.has_suffix(&target, ".mjpeg")) || (strings.has_suffix(&target, "_wave.png")) || (strings.has_suffix(&target, "_strip.png")) {
+        httpflv_api_c4_1(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+        <<
+    }
+    httpflv_api_c4_2(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+}
+
+fn httpflv_api_group_c(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
+    if target == "/api/live/playout" || target == "/api/live/playout_skip" || target == "/api/live/unplayout" ||
+       target == "/api/live/overlay" || target == "/api/live/overlay_update" || target == "/api/live/unoverlay" {
+        httpflv_api_c1(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+        <<
+    }
+    if target == "/api/live/audio_fx" || target == "/api/live/audio_ctrl" || target == "/api/live/unaudio_fx" ||
+       target == "/api/live/avatar_ctrl" || target == "/api/live/avatar_state" ||
+       target == "/api/live/vfx" || target == "/api/live/vfx_ctrl" || target == "/api/live/unvfx" {
+        httpflv_api_c2(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+        <<
+    }
+    if target == "/api/live/scenes" || target == "/api/live/scene" || target == "/api/live/scene_run" || target == "/api/live/unscene" ||
+       target == "/api/live/watchdogs" || target == "/api/live/watchdog" || target == "/api/live/unwatchdog" {
+        httpflv_api_c3(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+        <<
+    }
+    httpflv_api_c4(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+}
+
+fn httpflv_route_hls_dash(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
     if strings.has_prefix(&target, "/hls/") || strings.has_prefix(&target, "/dash/") {
         $pref_len := 5
         if strings.has_prefix(&target, "/dash/") { pref_len = 6 }
@@ -3298,6 +3344,9 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
         <<
     }
 
+}
+
+fn httpflv_route_ts(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
     if strings.has_suffix(&target, ".ts") {
         key := extract_live_stream_key(&target, &".ts")
         if !http_auth_ok_action(&hub, &auth_token, &query, "play", key + "") {
@@ -3321,11 +3370,7 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
             done_ch <- send_http_simple(&hc, "429 Too Many Requests", "text/plain", "", &"viewer limit reached")
             <<
         }
-        hdr := "HTTP/1.1 200 OK\r\n" +
-               "Content-Type: video/mp2t\r\n" +
-               "Cache-Control: no-cache\r\n" +
-               "Access-Control-Allow-Origin: *\r\n" +
-               "Connection: close\r\n\r\n"
+        hdr := "HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nCache-Control: no-cache\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
         _ := hconn_write_text(&hc, hdr) >>> (e) {
             _ := e.msg()
             hub.unsubscribe(key + "", sub.id)
@@ -3372,6 +3417,9 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
         <<
     }
 
+}
+
+fn httpflv_route_mp4(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
     if strings.has_suffix(&target, ".mp4") {
         $p_mp4 := target + ""
         if strings.has_prefix(&p_mp4, "/ws/live/") { p_mp4 = p_mp4[9:p_mp4.len] + "" }
@@ -3407,11 +3455,7 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
         }
         if is_ws_m {
             accept_m := ws_accept_key(&ws_k_m)
-            ws_hdr_m := "HTTP/1.1 101 Switching Protocols\r\n" +
-                        "Upgrade: websocket\r\n" +
-                        "Connection: Upgrade\r\n" +
-                        "Sec-WebSocket-Accept: " + accept_m + "\r\n" +
-                        "Access-Control-Allow-Origin: *\r\n\r\n"
+            ws_hdr_m := "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept_m + "\r\nAccess-Control-Allow-Origin: *\r\n\r\n"
             _ := hconn_write_text(&hc, ws_hdr_m) >>> (e) {
                 _ := e.msg()
                 hub.unsubscribe(key + "", sub.id)
@@ -3423,11 +3467,7 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
                 println("xum serve --ws-fmp4: streaming /ws/live/" + key + ".mp4")
             }
         } else {
-            hdr_m := "HTTP/1.1 200 OK\r\n" +
-                     "Content-Type: video/mp4\r\n" +
-                     "Cache-Control: no-cache\r\n" +
-                     "Access-Control-Allow-Origin: *\r\n" +
-                     "Connection: close\r\n\r\n"
+            hdr_m := "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nCache-Control: no-cache\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
             _ := hconn_write_text(&hc, hdr_m) >>> (e) {
                 _ := e.msg()
                 hub.unsubscribe(key + "", sub.id)
@@ -3458,6 +3498,21 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
         <<
     }
 
+}
+
+fn httpflv_route_hls_ts_mp4(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
+    if strings.has_prefix(&target, "/hls/") || strings.has_prefix(&target, "/dash/") {
+        httpflv_route_hls_dash(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+        <<
+    }
+    if strings.has_suffix(&target, ".ts") {
+        httpflv_route_ts(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+        <<
+    }
+    httpflv_route_mp4(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+}
+
+fn httpflv_stream_flv_or_ws(hc HttpConn, req string, target string, query string, media_root string, hls_root string, req_ip string, req_ref string, hub live.LiveHub, auth_token string, verbose bool, done_ch chan int) {
     if !strings.has_suffix(&target, ".flv") {
         done_ch <- send_http_simple(&hc, "404 Not Found", "text/plain", "", &"not found")
         <<
@@ -3496,11 +3551,7 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
     }
     if is_ws {
         accept := ws_accept_key(&ws_key)
-        ws_hdr := "HTTP/1.1 101 Switching Protocols\r\n" +
-                  "Upgrade: websocket\r\n" +
-                  "Connection: Upgrade\r\n" +
-                  "Sec-WebSocket-Accept: " + accept + "\r\n" +
-                  "Access-Control-Allow-Origin: *\r\n\r\n"
+        ws_hdr := "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + accept + "\r\nAccess-Control-Allow-Origin: *\r\n\r\n"
         _ := hconn_write_text(&hc, ws_hdr) >>> (e) {
             _ := e.msg()
             hub.unsubscribe(key + "", sub.id)
@@ -3548,11 +3599,7 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
         <<
     }
 
-    hdr := "HTTP/1.1 200 OK\r\n" +
-           "Content-Type: video/x-flv\r\n" +
-           "Cache-Control: no-cache\r\n" +
-           "Access-Control-Allow-Origin: *\r\n" +
-           "Connection: close\r\n\r\n"
+    hdr := "HTTP/1.1 200 OK\r\nContent-Type: video/x-flv\r\nCache-Control: no-cache\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n"
     _ := hconn_write_text(&hc, hdr) >>> (e) {
         _ := e.msg()
         hub.unsubscribe(key + "", sub.id)
@@ -3597,6 +3644,104 @@ fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_toke
     done_ch <- 1
 }
 
+fn httpflv_conn_worker(hc HttpConn, hub live.LiveHub, hls_root string, auth_token string, verbose bool, done_ch chan int) {
+    $req := ""
+    for _ in 0:16 {
+        chunk := hconn_read(&hc, 2048) >>> (e) {
+            _ := e.msg()
+            <-
+        }
+        if chunk.len == 0 { <- }
+        req = req + chunk
+        if strings.contains(&req, "\r\n\r\n") || req.len >= 16384 { <- }
+    }
+    raw_target := parse_req_raw_target(&req)
+    pq := split_path_and_query(&raw_target)
+    target := pq[0] + ""
+    query := pq[1] + ""
+    req_ref := extract_http_header(&req, "referer")
+    peer_ip := peer_ip_from_conn(&hc)
+    $req_ip := peer_ip + ""
+    if (peer_ip == "127.0.0.1" || peer_ip == "::1") && os.getenv("XUM_TRUST_PROXY") == "1" {
+        xff := extract_http_header(&req, "x-forwarded-for")
+        if xff.len > 0 {
+            cpos := strings.index_of(&xff, ",")
+            if cpos > 0 { req_ip = strings.trim_space(&(xff[0:cpos] + "")) }
+            else { req_ip = strings.trim_space(&xff) }
+        } else {
+            xri := strings.trim_space(&extract_http_header(&req, "x-real-ip"))
+            if xri.len > 0 { req_ip = xri }
+        }
+    }
+    $media_root := hls_root + ""
+    if media_root.len == 0 { media_root = "." }
+
+    if is_cross_origin_browser_get_csrf(&req, &target) {
+        done_ch <- send_http_simple(&hc, "405 Method Not Allowed", "application/json", "", &"{\"error\":\"cross-origin GET forbidden; use POST\"}")
+        <<
+    }
+
+    if target == "/" || target == "/dashboard" {
+        body := live_dashboard_html()
+        ok := send_http_simple(&hc, "200 OK", "text/html; charset=utf-8", "", &body)
+        done_ch <- ok
+        <<
+    }
+    if strings.has_prefix(&target, "/player/") || strings.has_prefix(&target, "/play/") {
+        $pref := 8
+        if strings.has_prefix(&target, "/play/") { pref = 6 }
+        key := target[pref:target.len] + ""
+        if key.len == 0 {
+            done_ch <- send_http_simple(&hc, "400 Bad Request", "text/plain", "", &"missing key")
+            <<
+        }
+        body := live_player_html(key + "", query + "")
+        done_ch <- send_http_simple(&hc, "200 OK", "text/html; charset=utf-8", "", &body)
+        <<
+    }
+    if target == "/epg.xml" {
+        if !http_auth_ok_action(&hub, &auth_token, &query, "play", "") {
+            done_ch <- send_http_simple(&hc, "403 Forbidden", "text/plain", "", &"forbidden")
+            <<
+        }
+        body := hub.epg_xmltv()
+        done_ch <- send_http_simple(&hc, "200 OK", "application/xml; charset=utf-8", "Cache-Control: no-cache\r\n", &body)
+        <<
+    }
+    if target == "/healthz" {
+        ok := send_http_simple(&hc, "200 OK", "text/plain", "", &"ok\n")
+        done_ch <- ok
+        <<
+    }
+    if target == "/metrics" {
+        if !http_auth_ok_action(&hub, &auth_token, &query, "play", "") {
+            done_ch <- send_http_simple(&hc, "403 Forbidden", "text/plain", "", &"forbidden")
+            <<
+        }
+        body := hub.prometheus_metrics()
+        ok := send_http_simple(&hc, "200 OK", "text/plain; version=0.0.4; charset=utf-8", "", &body)
+        done_ch <- ok
+        <<
+    }
+    if is_httpflv_group_a(&target) {
+        httpflv_api_group_a(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+        <<
+    }
+    if is_httpflv_group_b(&target) {
+        httpflv_api_group_b(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+        <<
+    }
+    if is_httpflv_group_c(&target) {
+        httpflv_api_group_c(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+        <<
+    }
+    if is_httpflv_hls_ts_mp4(&target) {
+        httpflv_route_hls_ts_mp4(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+        <<
+    }
+    httpflv_stream_flv_or_ws(hc, req, target, query, media_root, hls_root, req_ip, req_ref, hub, auth_token, verbose, done_ch)
+}
+
 fn httpflv_conn_worker_tracked(hc HttpConn, hub live.LiveHub, hls_root string, auth_token string, verbose bool, done_ch chan int, track_done bool) {
     if track_done {
         httpflv_conn_worker(hc, hub, hls_root, auth_token, verbose, done_ch)
@@ -3607,6 +3752,7 @@ fn httpflv_conn_worker_tracked(hc HttpConn, hub live.LiveHub, hls_root string, a
 }
 
 pub fn serve_live_http(listen_addr string, hub live.LiveHub, hls_root_dir string, auth_token string, max_conns int, verbose bool) int {
+    platform.mark_daemon_scheduler_active()
     live.ignore_sigpipe()
     _ := pool.set_max_procs(8)
     if auth_token.len > 0 {
@@ -3615,13 +3761,18 @@ pub fn serve_live_http(listen_addr string, hub live.LiveHub, hls_root_dir string
     lfd := net.listen(listen_addr + "") >>>
     println("xum serve --http-flv: listening on http://" + listen_addr + "/live/<stream>.flv (+ /hls/<stream>/live.m3u8, /api/live/stats, /metrics)")
     track_done := max_conns > 0
-    done_ch := chan int{cap: 64}
+    $cap_n := 64
+    if max_conns > cap_n { cap_n = max_conns }
+    done_ch := chan int{cap: cap_n}
     $accepted := 0
     while true {
         if max_conns > 0 && accepted >= max_conns { <- }
         cfd := net.accept(lfd) >>> (err) {
-            close_fd_quiet(lfd)
-            >> errors.new("httpflv server accept failed: " + err.msg())
+            em := err.msg()
+            if strings.contains(&em, "closed") || strings.contains(&em, "invalid") { <- }
+            if verbose { eprintln("httpflv accept warn: " + em) }
+            time.sleep(10 * 1000000)
+            ->
         }
         _ := os.set_sock_timeout(cfd, 15000000000) >>> (e) {
             _ := e.msg()
@@ -3639,6 +3790,7 @@ pub fn serve_live_http(listen_addr string, hub live.LiveHub, hls_root_dir string
 }
 
 pub fn serve_live_https(listen_addr string, cert_path string, key_path string, hub live.LiveHub, hls_root_dir string, auth_token string, max_conns int, verbose bool) int {
+    platform.mark_daemon_scheduler_active()
     if cert_path.len == 0 || key_path.len == 0 {
         >> errors.new("https-flv: cert_path and key_path are required")
     }
@@ -3657,7 +3809,9 @@ pub fn serve_live_https(listen_addr string, cert_path string, key_path string, h
     $ln := tls.listen("tcp", listen_addr + "", &cfg) >>>
     println("xum serve --https-flv: listening on https://" + listen_addr + "/live/<stream>.flv (+ wss://, /hls, /dash, /api/live/*)")
     track_done := max_conns > 0
-    done_ch := chan int{cap: 64}
+    $cap_n := 64
+    if max_conns > cap_n { cap_n = max_conns }
+    done_ch := chan int{cap: cap_n}
     $accepted := 0
     while true {
         if max_conns > 0 && accepted >= max_conns { <- }

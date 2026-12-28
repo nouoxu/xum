@@ -220,12 +220,11 @@ static CVPixelBufferRef dual_slot_pop(XumDualSlot *s) {
     s->q[best] = s->q[s->q_len - 1];
     s->q_len--;
     if (s->inflight_held > 0) s->inflight_held--;
-    pthread_mutex_unlock(&s->lock);
-    dispatch_semaphore_signal(s->sem);
-
     if (s->last_pb) CVPixelBufferRelease(s->last_pb);
     s->last_pb = pb;
     CVPixelBufferRetain(s->last_pb);
+    pthread_mutex_unlock(&s->lock);
+    dispatch_semaphore_signal(s->sem);
     return pb;
 }
 
@@ -717,6 +716,11 @@ void xum_dual_destroy(void *handle) {
     @autoreleasepool {
         dual_slot_destroy(&d->slot_a);
         dual_slot_destroy(&d->slot_b);
+        if (d->in_flight_sem) {
+            for (int i = 0; i < 6; i++) dispatch_semaphore_wait(d->in_flight_sem, DISPATCH_TIME_FOREVER);
+            for (int i = 0; i < 6; i++) dispatch_semaphore_signal(d->in_flight_sem);
+        }
+        if (d->enc_serial_q) dispatch_sync(d->enc_serial_q, ^{});
         if (d->enc_session) { VTCompressionSessionInvalidate(d->enc_session); CFRelease(d->enc_session); }
         if (d->dst_pool) CVPixelBufferPoolRelease(d->dst_pool);
         if (d->tex_cache) CFRelease(d->tex_cache);

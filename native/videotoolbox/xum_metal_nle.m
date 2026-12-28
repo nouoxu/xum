@@ -1036,6 +1036,11 @@ int64_t xum_nle_emit_gop(void *handle, int64_t reverse_flag, int64_t skip_first,
     XumNleFrame *arr = NULL;
     if (cnt > 0) {
         arr = (XumNleFrame *)malloc((size_t)cnt * sizeof(XumNleFrame));
+        if (!arr) {
+            n->src_flushed = 0;
+            pthread_mutex_unlock(&n->dec_lock);
+            return -2;
+        }
         memcpy(arr, n->q, (size_t)cnt * sizeof(XumNleFrame));
         n->q_len = 0;
         while (n->inflight_held > 0) {
@@ -1096,9 +1101,13 @@ int64_t xum_nle_timeline_op(void *handle, int64_t action, int64_t tail_idx, int6
         if (!n->curr_pb) return -3;
         if (n->next_tail_len >= n->next_tail_cap) {
             int ncap = (n->next_tail_cap == 0) ? 32 : (n->next_tail_cap * 2);
-            n->next_tail_pbs = (CVPixelBufferRef *)realloc(n->next_tail_pbs, (size_t)ncap * sizeof(CVPixelBufferRef));
-            n->next_tail_ars = (float *)realloc(n->next_tail_ars, (size_t)ncap * sizeof(float));
-            n->next_tail_p010 = (int *)realloc(n->next_tail_p010, (size_t)ncap * sizeof(int));
+            CVPixelBufferRef *npbs = (CVPixelBufferRef *)realloc(n->next_tail_pbs, (size_t)ncap * sizeof(CVPixelBufferRef));
+            float *nars = (float *)realloc(n->next_tail_ars, (size_t)ncap * sizeof(float));
+            int *np10 = (int *)realloc(n->next_tail_p010, (size_t)ncap * sizeof(int));
+            if (npbs) n->next_tail_pbs = npbs;
+            if (nars) n->next_tail_ars = nars;
+            if (np10) n->next_tail_p010 = np10;
+            if (!npbs || !nars || !np10) return -5;
             n->next_tail_cap = ncap;
         }
         CVPixelBufferRetain(n->curr_pb);
@@ -1182,6 +1191,11 @@ void xum_nle_destroy(void *handle) {
         free(n->tail_pbs); free(n->tail_ars); free(n->tail_p010);
         for (int i = 0; i < n->next_tail_len; i++) if (n->next_tail_pbs[i]) CVPixelBufferRelease(n->next_tail_pbs[i]);
         free(n->next_tail_pbs); free(n->next_tail_ars); free(n->next_tail_p010);
+        if (n->in_flight_sem) {
+            for (int i = 0; i < 6; i++) dispatch_semaphore_wait(n->in_flight_sem, DISPATCH_TIME_FOREVER);
+            for (int i = 0; i < 6; i++) dispatch_semaphore_signal(n->in_flight_sem);
+        }
+        if (n->enc_serial_q) dispatch_sync(n->enc_serial_q, ^{});
         if (n->enc_session) { VTCompressionSessionInvalidate(n->enc_session); CFRelease(n->enc_session); }
         if (n->dst_pool) CVPixelBufferPoolRelease(n->dst_pool);
         if (n->tex_cache) CFRelease(n->tex_cache);

@@ -2,6 +2,7 @@
 
 #errors
 #ffi
+#io
 #math
 #os
 #os/mmap
@@ -232,8 +233,8 @@ pub fn compare_videos_with_stats(ref_path string, dist_path string, threads int,
         >> errors.new("xum quality: no hardware or portable video decoder available")
     }
 
-    $src_ref := detect.open_muxable_source(ref_path + "", ref_path + ".xum_qref") >>>
-    $src_dist := detect.open_muxable_source(dist_path + "", dist_path + ".xum_qdist") >>> (err) {
+    $src_ref := detect.open_muxable_source(ref_path + "", "") >>>
+    $src_dist := detect.open_muxable_source(dist_path + "", "") >>> (err) {
         src_ref.close()
         >> errors.new(err.msg())
     }
@@ -303,7 +304,7 @@ pub fn compare_videos_with_stats(ref_path string, dist_path string, threads int,
     $ssim_min := 2.0
     $ssim_max := -2.0
     $loop_err := ""
-    $stats_buf := ""
+    $stats_buf := io.buffer()
     want_stats := (stats_path.len > 0)
 
     unsafe {
@@ -467,10 +468,10 @@ pub fn compare_videos_with_stats(ref_path string, dist_path string, threads int,
             if want_stats {
                 if metric_kind == "ssim" {
                     s_s := cfmt.format_f2(fm.ssim)
-                    stats_buf = stats_buf + "n:" + strconv.itoa(frames) + " Y:" + s_s + " All:" + s_s + "\n"
+                    _ := stats_buf.write_str("n:" + strconv.itoa(frames) + " Y:" + s_s + " All:" + s_s + "\n")
                 } else {
-                    stats_buf = stats_buf + "n:" + strconv.itoa(frames) + " mse_avg:" + cfmt.format_f2(fm.mse) +
-                                " psnr_avg:" + cfmt.format_f2(fm.psnr) + "\n"
+                    _ := stats_buf.write_str("n:" + strconv.itoa(frames) + " mse_avg:" + cfmt.format_f2(fm.mse) +
+                                " psnr_avg:" + cfmt.format_f2(fm.psnr) + "\n")
                 }
             }
         }
@@ -491,10 +492,11 @@ pub fn compare_videos_with_stats(ref_path string, dist_path string, threads int,
     if frames == 0 { >> errors.new("xum quality: 0 comparable frames decoded") }
 
     if want_stats {
+        sb := stats_buf.bytes()
         if stats_path == "-" {
-            println(stats_buf)
+            println(sb)
         } else {
-            os.write(stats_path + "", stats_buf + "") >>>
+            os.write(stats_path + "", sb) >>>
         }
     }
 

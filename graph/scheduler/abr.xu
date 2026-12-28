@@ -180,7 +180,7 @@ pub fn run_abr_package(pspec &AbrPackageSpec) AbrPackageReport {
             >> errors.new(err.msg())
         }
         plans.push(pl)
-        vdat_paths.push(pspec.output_dir + "/.tmp_r" + strconv.itoa(r) + ".vdat")
+        vdat_paths.push(platform.unique_temp_path(pspec.output_dir + "", ".tmp_r" + strconv.itoa(r), ".vdat"))
     }
     os.mkdir_all(pspec.output_dir + "") >>> (err) {
         src.close()

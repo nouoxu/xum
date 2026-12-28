@@ -38,6 +38,14 @@ pub fn post_live_webhook(url string, event string, stream_key string) {
         _ := e.msg()
         <<
     }
+    _ := os.set_sock_timeout(fd, 3000000000) >>> (e) {
+        _ := e.msg()
+        _ := net.conn_close(fd) >>> (e2) {
+            _ := e2.msg()
+            <<
+        }
+        <<
+    }
     $off := 0
     while off < req.len {
         sub := req[off:req.len] + ""

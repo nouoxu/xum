@@ -284,6 +284,26 @@ fn j_str_p(doc &json.Doc, node int, key string) string {
     }
 }
 
+fn try_mkdir_lock(path string) bool {
+    _ := os.mkdir(path + "") >>> (err) {
+        _ := err.msg()
+        << false
+    }
+    << true
+}
+
+fn read_lock_pid(path string) int {
+    pid_txt := os.read(path + "") >>> (err) {
+        _ := err.msg()
+        << 0
+    }
+    tr_pid := strings.trim_space(&pid_txt)
+    << strconv.atoi(&tr_pid) >>> (err) {
+        _ := err.msg()
+        << 0
+    }
+}
+
 fn write_pid_best_effort(path string, text string) {
     _ := os.write(path + "", text + "") >>> (err) {
         _ := err.msg()
@@ -858,10 +878,18 @@ pub fn run_transcode_parallel(spec &ir.TranscodeSpec) ParallelReport {
         >> errors.new(err.msg())
     }
     lock_dir := state_dir + "/.lock"
-    _ := os.mkdir(lock_dir + "") >>> (err) {
-        _ := err.msg()
-        src.close()
-        >> errors.new("xum parallel: another process holds state lock at " + lock_dir + " for output " + spec.output_path)
+    if !try_mkdir_lock(lock_dir + "") {
+        old_pid := read_lock_pid(lock_dir + "/pid")
+        if old_pid > 0 && !platform.is_pid_alive(old_pid) {
+            remove_dir_best_effort(lock_dir + "")
+            if !try_mkdir_lock(lock_dir + "") {
+                src.close()
+                >> errors.new("xum parallel: another process holds state lock at " + lock_dir + " for output " + spec.output_path)
+            }
+        } else {
+            src.close()
+            >> errors.new("xum parallel: another process holds state lock at " + lock_dir + " for output " + spec.output_path)
+        }
     }
     write_pid_best_effort(lock_dir + "/pid", strconv.itoa(os.getpid()) + "\n")
 
@@ -1018,7 +1046,7 @@ pub fn run_transcode_parallel(spec &ir.TranscodeSpec) ParallelReport {
             first_err = "chunk #" + strconv.itoa(r.id) + ": " + r.err_msg
         }
     }
-    if procs > 1 {
+    if procs > 1 && platform.should_manage_cli_scheduler() {
         pool.stop_scheduler()
     }
     if first_err.len > 0 {
@@ -1079,6 +1107,12 @@ pub fn run_transcode_parallel(spec &ir.TranscodeSpec) ParallelReport {
         tot_gpu += meta.gpu_ns
 
         $chunk_dur := 0
+        if ci < chunks.len && vs.samples.len > 0 && chunks[ci].start_sample >= 0 && chunks[ci].start_sample < vs.samples.len {
+            src_start_dts := vs.samples[chunks[ci].start_sample].dts - vs.samples[0].dts
+            if src_start_dts > dts_cursor && (src_start_dts - dts_cursor) > (vs.timebase.den / 10) {
+                dts_cursor = src_start_dts
+            }
+        }
         for j in 0:meta.samples.len {
             e := meta.samples[j]
             new_dts := dts_cursor + e.dts
@@ -1099,6 +1133,7 @@ pub fn run_transcode_parallel(spec &ir.TranscodeSpec) ParallelReport {
 
     if all_samples.len == 0 {
         remove_dir_best_effort(lock_dir + "")
+        if !spec.keep_state && !spec.resume { remove_dir_best_effort(state_dir + "") }
         src.close()
         >> errors.new("xum parallel: stitched 0 video frames")
     }
@@ -1211,6 +1246,7 @@ pub fn run_transcode_parallel(spec &ir.TranscodeSpec) ParallelReport {
         out_bytes = mp4.write_faststart_stitched(&vdat_paths, &sample_chunk_ids, &src.m, &out_streams, mux_target + "") >>> (err) {
             remove_file_best_effort(mux_target + "")
             remove_dir_best_effort(lock_dir + "")
+            if !spec.keep_state && !spec.resume { remove_dir_best_effort(state_dir + "") }
             src.close()
             >> errors.new(err.msg())
         }

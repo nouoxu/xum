@@ -192,7 +192,11 @@ struct AmfCursor {
 }
 
 fn amf_skip_value(m &mmap.Mapping, cur $&AmfCursor, depth int) {
-    if depth > 8 || cur.pos >= cur.end { << }
+    if cur.pos >= cur.end { << }
+    if depth > 8 {
+        cur.pos = cur.end
+        <<
+    }
     t := rd_u8_map(m, cur.pos)
     cur.pos += 1
     if t == 0x00 {
@@ -1089,6 +1093,11 @@ pub fn write_flv_dual(vm &mmap.Mapping, am &mmap.Mapping, streams &[]media.Strea
         v_base := vm.raw_ptr()
         a_base := am.raw_ptr()
         hdr_scratch := ffi.malloc(24)
+        if ffi.is_null(hdr_scratch) {
+            close_flv_writer($&fw)
+            close_file_quiet($&fout)
+            >> errors.new("flv mux: out of memory")
+        }
         while vi < vn || ai < an {
             $take_v := false
             if vi < vn && ai < an {

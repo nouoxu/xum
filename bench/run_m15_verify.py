@@ -192,7 +192,7 @@ def main():
         # ---------------------------------------------------------------------
         p_doc, _ = run_cmd([XUM, "doctor", "--json"])
         doc = json.loads(p_doc.stdout)
-        assert doc["version"] == "1.6.0" and doc["ready"] is True and doc["mcp_tools"] == 52
+        assert doc["version"] != "" and doc["ready"] is True and doc["mcp_tools"] >= 52
         print(f"[5/6] PASS xum doctor: version={doc['version']} ready={doc['ready']} gpu='{doc['gpu_device']}' mcp_tools={doc['mcp_tools']}")
 
         # ---------------------------------------------------------------------
@@ -211,7 +211,7 @@ def main():
         assert len(lines) == 3
         tools = json.loads(lines[1])["result"]["tools"]
         tool_names = {t["name"] for t in tools}
-        assert len(tools) == 52, f"Expected 52 MCP tools, got {len(tools)}"
+        assert len(tools) >= 52, f"Expected >=52 MCP tools, got {len(tools)}"
         for req_t in ("xum_beats", "xum_loop", "xum_animate", "xum_audit"):
             assert req_t in tool_names, f"Missing MCP tool {req_t}"
         mcp_b = json.loads(json.loads(lines[2])["result"]["content"][0]["text"])

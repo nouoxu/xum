@@ -1045,13 +1045,8 @@ fn build_ffmpeg_step_args(doc &json.Doc, snode int, pnode int,
     << ff_args
 }
 
-fn execute_or_plan_step(doc &json.Doc, snode int, pnode int, sid &string, sop &string,
-                        out_path_in &string, workdir &string, pol &contract.GuardPolicy,
-                        dry_run bool, continue_on_error bool,
-                        vk &[]string, vv &[]string, sids &[]string, souts &[]string,
-                        auto_temps $&[]string) StepExecOutcome {
+fn wf_exec_pre_ops(doc &json.Doc, snode int, pnode int, sid &string, sop &string, out_path_in &string, workdir &string, pol &contract.GuardPolicy, dry_run bool, continue_on_error bool, vk &[]string, vv &[]string, sids &[]string, souts &[]string, auto_temps $&[]string) StepExecOutcome {
     $out_path := out_path_in + ""
-
     if *sop == "ffmpeg" {
         ff_args := build_ffmpeg_step_args(doc, snode, pnode, vk, vv, sids, souts)
         if ff_args.len <= 2 {
@@ -1080,7 +1075,6 @@ fn execute_or_plan_step(doc &json.Doc, snode int, pnode int, sid &string, sop &s
             ",\"output_bytes\":" + strconv.itoa(ob) + "}"
         << StepExecOutcome{output_path: out_path, data_json: dj, duration_sec: 0.0, output_bytes: ob}
     }
-
     if *sop == "concat" {
         $inputs := s_str_list(doc, snode, pnode, "inputs", vk, vv, sids, souts)
         if inputs.len == 0 {
@@ -1110,7 +1104,6 @@ fn execute_or_plan_step(doc &json.Doc, snode int, pnode int, sid &string, sop &s
             ",\"output_bytes\":" + strconv.itoa(crep.output_bytes) + "}"
         << StepExecOutcome{output_path: out_path, data_json: dj, duration_sec: dur_s, output_bytes: crep.output_bytes}
     }
-
     if *sop == "compose" {
         $in_a := s_sub_str(doc, snode, pnode, "input_a", "", vk, vv, sids, souts)
         if in_a.len == 0 {
@@ -1158,7 +1151,6 @@ fn execute_or_plan_step(doc &json.Doc, snode int, pnode int, sid &string, sop &s
             ",\"output_bytes\":" + strconv.itoa(crep.output_bytes) + "}"
         << StepExecOutcome{output_path: out_path, data_json: dj, duration_sec: 0.0, output_bytes: crep.output_bytes}
     }
-
     if *sop == "verify_edit" {
         $after_p := s_sub_str(doc, snode, pnode, "after", "", vk, vv, sids, souts)
         if after_p.len == 0 {
@@ -1218,13 +1210,12 @@ fn execute_or_plan_step(doc &json.Doc, snode int, pnode int, sid &string, sop &s
         }
         << StepExecOutcome{output_path: "", data_json: dj, duration_sec: vrep.after_duration_sec, output_bytes: 0}
     }
+    >> errors.new("E_INVALID_ARGS: unsupported workflow step op '" + *sop + "'")
+}
 
-    // All remaining ops use primary `input`
-    in_path := s_sub_str(doc, snode, pnode, "input", "", vk, vv, sids, souts)
-    if in_path.len == 0 {
-        >> errors.new("E_INVALID_ARGS: step '" + *sid + "' (op=" + *sop + ") requires 'input'")
-    }
-
+fn wf_exec_inspect_ops(doc &json.Doc, snode int, pnode int, sid &string, sop &string, in_path_in &string, out_path_in &string, pol &contract.GuardPolicy, dry_run bool, vk &[]string, vv &[]string, sids &[]string, souts &[]string) StepExecOutcome {
+    in_path := in_path_in + ""
+    out_path := out_path_in + ""
     if *sop == "probe" {
         $in_chk := [in_path + ""]
         $out_chk := []string{}
@@ -1236,7 +1227,6 @@ fn execute_or_plan_step(doc &json.Doc, snode int, pnode int, sid &string, sop &s
         dur_s := f64(info.duration_ms) / 1000.0
         << StepExecOutcome{output_path: "", data_json: format_probe_json(&info), duration_sec: dur_s, output_bytes: 0}
     }
-
     if *sop == "loudness" {
         $in_chk := [in_path + ""]
         $out_chk := []string{}
@@ -1255,7 +1245,6 @@ fn execute_or_plan_step(doc &json.Doc, snode int, pnode int, sid &string, sop &s
             ",\"true_peak_dbtp\":" + cfmt.format_f2(lrep.true_peak_dbtp) + "}"
         << StepExecOutcome{output_path: "", data_json: dj, duration_sec: lrep.duration_sec, output_bytes: 0}
     }
-
     if *sop == "watch" {
         $wopts := watch.default_watch_options()
         wopts.input_path = in_path + ""
@@ -1287,7 +1276,6 @@ fn execute_or_plan_step(doc &json.Doc, snode int, pnode int, sid &string, sop &s
         wrep := watch.run_watch(&wopts) >>>
         << StepExecOutcome{output_path: wrep.sheet.output_path + "", data_json: watch.format_watch_json(&wrep), duration_sec: wrep.duration_sec, output_bytes: wrep.sheet.output_bytes}
     }
-
     if *sop == "find" {
         $fopts := watch.default_find_options()
         fopts.input_path = in_path + ""
@@ -1319,7 +1307,6 @@ fn execute_or_plan_step(doc &json.Doc, snode int, pnode int, sid &string, sop &s
         ob := file_size_wf(&frep.edl_path)
         << StepExecOutcome{output_path: frep.edl_path + "", data_json: watch.format_find_json(&frep), duration_sec: 0.0, output_bytes: ob}
     }
-
     if *sop == "digest" {
         $dopts := digest.default_digest_options()
         dopts.input_path = in_path + ""
@@ -1342,18 +1329,14 @@ fn execute_or_plan_step(doc &json.Doc, snode int, pnode int, sid &string, sop &s
         ob := file_size_wf(&drep.contact_sheet)
         << StepExecOutcome{output_path: drep.contact_sheet + "", data_json: format_digest_step_json(&drep), duration_sec: drep.duration_sec, output_bytes: ob}
     }
+    >> errors.new("E_INVALID_ARGS: unsupported workflow step op '" + *sop + "'")
+}
 
-    // Media-writing ops below: auto-expand output path if omitted
-    $tgt_hint := s_sub_str(doc, snode, pnode, "target", "", vk, vv, sids, souts)
-    $fmt_hint := s_sub_str(doc, snode, pnode, "format", "", vk, vv, sids, souts)
-    if fmt_hint.len == 0 {
-        fmt_hint = s_sub_str(doc, snode, pnode, "output_format", "", vk, vv, sids, souts)
-    }
-    if op_writes_media(sop) && out_path.len == 0 {
-        out_path = platform.join_path(workdir + "", *sid + default_ext_for_op(sop, &tgt_hint, &fmt_hint))
-        auto_temps.push(out_path + "")
-    }
-
+fn wf_exec_media_g1(doc &json.Doc, snode int, pnode int, sid &string, sop &string, in_path_in &string, out_path_in &string, tgt_hint_in &string, fmt_hint_in &string, pol &contract.GuardPolicy, dry_run bool, vk &[]string, vv &[]string, sids &[]string, souts &[]string) StepExecOutcome {
+    in_path := in_path_in + ""
+    $out_path := out_path_in + ""
+    tgt_hint := tgt_hint_in + ""
+    fmt_hint := fmt_hint_in + ""
     if *sop == "run" {
         $spec := ir.default_spec()
         spec.input_path = in_path + ""
@@ -1465,7 +1448,6 @@ fn execute_or_plan_step(doc &json.Doc, snode int, pnode int, sid &string, sop &s
             ",\"output_bytes\":" + strconv.itoa(rep.base.output_bytes) + "}"
         << StepExecOutcome{output_path: out_path, data_json: dj, duration_sec: 0.0, output_bytes: rep.base.output_bytes}
     }
-
     if *sop == "trim" {
         $topts := trim.default_trim_options()
         topts.input_path = in_path + ""
@@ -1499,7 +1481,14 @@ fn execute_or_plan_step(doc &json.Doc, snode int, pnode int, sid &string, sop &s
             ",\"output_bytes\":" + strconv.itoa(trep.output_bytes) + "}"
         << StepExecOutcome{output_path: out_path, data_json: dj, duration_sec: trep.kept_duration_sec, output_bytes: trep.output_bytes}
     }
+    >> errors.new("E_INVALID_ARGS: unsupported workflow step op '" + *sop + "'")
+}
 
+fn wf_exec_media_g2(doc &json.Doc, snode int, pnode int, sid &string, sop &string, in_path_in &string, out_path_in &string, tgt_hint_in &string, fmt_hint_in &string, pol &contract.GuardPolicy, dry_run bool, vk &[]string, vv &[]string, sids &[]string, souts &[]string) StepExecOutcome {
+    in_path := in_path_in + ""
+    $out_path := out_path_in + ""
+    tgt_hint := tgt_hint_in + ""
+    fmt_hint := fmt_hint_in + ""
     if *sop == "remux" {
         $start_ms := s_sub_int(doc, snode, pnode, "start_ms", 0, vk, vv, sids, souts)
         start_s := s_sub_f64(doc, snode, pnode, "start_sec", 0.0, vk, vv, sids, souts)
@@ -1534,7 +1523,6 @@ fn execute_or_plan_step(doc &json.Doc, snode int, pnode int, sid &string, sop &s
             ",\"output_bytes\":" + strconv.itoa(rrep.output_bytes) + "}"
         << StepExecOutcome{output_path: out_path, data_json: dj, duration_sec: 0.0, output_bytes: rrep.output_bytes}
     }
-
     if *sop == "deliver" {
         $dopts := deliver.default_deliver_options()
         dopts.input_path = in_path + ""
@@ -1559,7 +1547,6 @@ fn execute_or_plan_step(doc &json.Doc, snode int, pnode int, sid &string, sop &s
         drep := deliver.run_deliver(&dopts) >>>
         << StepExecOutcome{output_path: out_path, data_json: deliver.format_deliver_json(&drep), duration_sec: 0.0, output_bytes: drep.output_bytes}
     }
-
     if *sop == "thumb" {
         cols := s_sub_int(doc, snode, pnode, "cols", 4, vk, vv, sids, souts)
         rows := s_sub_int(doc, snode, pnode, "rows", 3, vk, vv, sids, souts)
@@ -1593,7 +1580,14 @@ fn execute_or_plan_step(doc &json.Doc, snode int, pnode int, sid &string, sop &s
             ",\"output_bytes\":" + strconv.itoa(trep.output_bytes) + "}"
         << StepExecOutcome{output_path: out_path, data_json: dj, duration_sec: 0.0, output_bytes: trep.output_bytes}
     }
+    >> errors.new("E_INVALID_ARGS: unsupported workflow step op '" + *sop + "'")
+}
 
+fn wf_exec_media_g3(doc &json.Doc, snode int, pnode int, sid &string, sop &string, in_path_in &string, out_path_in &string, tgt_hint_in &string, fmt_hint_in &string, pol &contract.GuardPolicy, dry_run bool, vk &[]string, vv &[]string, sids &[]string, souts &[]string) StepExecOutcome {
+    in_path := in_path_in + ""
+    $out_path := out_path_in + ""
+    tgt_hint := tgt_hint_in + ""
+    fmt_hint := fmt_hint_in + ""
     if *sop == "master" {
         $mopts := master.default_master_options()
         mopts.input_path = in_path + ""
@@ -1621,7 +1615,6 @@ fn execute_or_plan_step(doc &json.Doc, snode int, pnode int, sid &string, sop &s
             ",\"output_bytes\":" + strconv.itoa(mrep.output_bytes) + "}"
         << StepExecOutcome{output_path: out_path, data_json: dj, duration_sec: mrep.duration_sec, output_bytes: mrep.output_bytes}
     }
-
     if *sop == "enhance" {
         $eopts := enhance.default_enhance_options()
         eopts.input_path = in_path + ""
@@ -1653,7 +1646,6 @@ fn execute_or_plan_step(doc &json.Doc, snode int, pnode int, sid &string, sop &s
             ",\"output_bytes\":" + strconv.itoa(erep.output_bytes) + "}"
         << StepExecOutcome{output_path: out_path, data_json: dj, duration_sec: erep.duration_sec, output_bytes: erep.output_bytes}
     }
-
     if *sop == "fix" {
         $fopts := fix.default_fix_options()
         fopts.input_path = in_path + ""
@@ -1677,7 +1669,6 @@ fn execute_or_plan_step(doc &json.Doc, snode int, pnode int, sid &string, sop &s
             ",\"output_bytes\":" + strconv.itoa(frep.output_bytes) + "}"
         << StepExecOutcome{output_path: out_path, data_json: dj, duration_sec: 0.0, output_bytes: frep.output_bytes}
     }
-
     if *sop == "tag" {
         $topts := tag.default_tag_options()
         topts.input_path = in_path + ""
@@ -1733,7 +1724,43 @@ fn execute_or_plan_step(doc &json.Doc, snode int, pnode int, sid &string, sop &s
             ",\"output_bytes\":" + strconv.itoa(trep.output_bytes) + "}"
         << StepExecOutcome{output_path: out_path, data_json: dj, duration_sec: 0.0, output_bytes: trep.output_bytes}
     }
+    >> errors.new("E_INVALID_ARGS: unsupported workflow step op '" + *sop + "'")
+}
 
+fn execute_or_plan_step(doc &json.Doc, snode int, pnode int, sid &string, sop &string,
+                        out_path_in &string, workdir &string, pol &contract.GuardPolicy,
+                        dry_run bool, continue_on_error bool,
+                        vk &[]string, vv &[]string, sids &[]string, souts &[]string,
+                        auto_temps $&[]string) StepExecOutcome {
+    $out_path := out_path_in + ""
+    if (*sop == "ffmpeg") || (*sop == "concat") || (*sop == "compose") || (*sop == "verify_edit") {
+        << wf_exec_pre_ops(doc, snode, pnode, sid, sop, &out_path, workdir, pol, dry_run, continue_on_error, vk, vv, sids, souts, auto_temps) >>>
+    }
+    in_path := s_sub_str(doc, snode, pnode, "input", "", vk, vv, sids, souts)
+    if in_path.len == 0 {
+        >> errors.new("E_INVALID_ARGS: step '" + *sid + "' (op=" + *sop + ") requires 'input'")
+    }
+    if (*sop == "probe") || (*sop == "loudness") || (*sop == "watch") || (*sop == "find") || (*sop == "digest") {
+        << wf_exec_inspect_ops(doc, snode, pnode, sid, sop, &in_path, &out_path, pol, dry_run, vk, vv, sids, souts) >>>
+    }
+    $tgt_hint := s_sub_str(doc, snode, pnode, "target", "", vk, vv, sids, souts)
+    $fmt_hint := s_sub_str(doc, snode, pnode, "format", "", vk, vv, sids, souts)
+    if fmt_hint.len == 0 {
+        fmt_hint = s_sub_str(doc, snode, pnode, "output_format", "", vk, vv, sids, souts)
+    }
+    if op_writes_media(sop) && out_path.len == 0 {
+        out_path = platform.join_path(workdir + "", *sid + default_ext_for_op(sop, &tgt_hint, &fmt_hint))
+        auto_temps.push(out_path + "")
+    }
+    if (*sop == "run") || (*sop == "trim") {
+        << wf_exec_media_g1(doc, snode, pnode, sid, sop, &in_path, &out_path, &tgt_hint, &fmt_hint, pol, dry_run, vk, vv, sids, souts) >>>
+    }
+    if (*sop == "remux") || (*sop == "deliver") || (*sop == "thumb") {
+        << wf_exec_media_g2(doc, snode, pnode, sid, sop, &in_path, &out_path, &tgt_hint, &fmt_hint, pol, dry_run, vk, vv, sids, souts) >>>
+    }
+    if (*sop == "master") || (*sop == "enhance") || (*sop == "fix") || (*sop == "tag") {
+        << wf_exec_media_g3(doc, snode, pnode, sid, sop, &in_path, &out_path, &tgt_hint, &fmt_hint, pol, dry_run, vk, vv, sids, souts) >>>
+    }
     >> errors.new("E_INVALID_ARGS: unsupported workflow step op '" + *sop + "'")
 }
 

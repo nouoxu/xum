@@ -30,6 +30,9 @@ const STYPE_AAC  = 0x0F
 const STYPE_MP3  = 0x03
 const STYPE_AC3  = 0x81
 const TS_STAGE_BYTES = 4194304
+const TS_MAX_PES_BYTES = 67108864
+const TS_WRAP_PERIOD = 8589934592
+const TS_WRAP_HALF = 4294967296
 
 struct TsBufferedWriter {
     fd int
@@ -37,13 +40,23 @@ struct TsBufferedWriter {
     len int
     cap int
     written int
+    has_err bool
+    err_msg string
+}
+
+fn empty_ts_writer() TsBufferedWriter {
+    << TsBufferedWriter{fd: -1, buf: ffi.null(), len: 0, cap: 0, written: 0, has_err: false, err_msg: ""}
 }
 
 fn new_ts_writer(f &os.File) TsBufferedWriter {
     fd := f.descriptor() >>>
     $b := ffi.null()
     unsafe { b = ffi.malloc(TS_STAGE_BYTES) }
-    << TsBufferedWriter{fd: fd, buf: b, len: 0, cap: TS_STAGE_BYTES, written: 0}
+    << TsBufferedWriter{fd: fd, buf: b, len: 0, cap: TS_STAGE_BYTES, written: 0, has_err: false, err_msg: ""}
+}
+
+fn ts_writer_pos(w &TsBufferedWriter) int {
+    << w.written + w.len
 }
 
 fn close_ts_writer(w $&TsBufferedWriter) {
@@ -76,20 +89,75 @@ fn flush_ts_writer(w $&TsBufferedWriter) int {
     << n
 }
 
-fn ts_write_slice(w $&TsBufferedWriter, data &[]u8) {
-    if data.len == 0 { << }
-    if w.len + data.len > w.cap {
+unsafe fn ts_write_ptr_quiet(w $&TsBufferedWriter, ptr c_ptr, count int) {
+    if count <= 0 || w.fd < 0 || w.has_err { << }
+    if ffi.is_null(w.buf) || count > w.cap {
         _ := flush_ts_writer(w) >>> (err) {
-            _ := err
+            w.has_err = true
+            w.err_msg = err.msg()
+            <<
+        }
+        _ := ts_write_raw_fd(w.fd, ptr, count) >>> (err) {
+            w.has_err = true
+            w.err_msg = err.msg()
+            <<
+        }
+        w.written += count
+        <<
+    }
+    if w.len + count > w.cap {
+        _ := flush_ts_writer(w) >>> (err) {
+            w.has_err = true
+            w.err_msg = err.msg()
             <<
         }
     }
-    if ffi.is_null(w.buf) { << }
+    ffi.memcpy(ffi.offset(w.buf, w.len), ptr, count)
+    w.len += count
+}
+
+fn ts_write_slice(w $&TsBufferedWriter, data &[]u8) {
+    if data.len == 0 || w.fd < 0 || w.has_err { << }
     unsafe {
-        ffi.memcpy(ffi.offset(w.buf, w.len), ffi.bytes_ptr(data), data.len)
+        ts_write_ptr_quiet(w, ffi.bytes_ptr(data), data.len)
     }
-    w.len += data.len
-    <<
+}
+
+fn append_u8_slice(dst $&[]u8, src &[]u8, start int, count int) {
+    if count <= 0 || start < 0 || start > src.len - count { << }
+    old_n := dst.len
+    dst.resize_zero(old_n + count)
+    unsafe {
+        ffi.memcpy(ffi.offset(ffi.bytes_ptr(dst), old_n), ffi.offset(ffi.bytes_ptr(src), start), count)
+    }
+}
+
+fn append_mmap_slice(dst $&[]u8, m &mmap.Mapping, start int, count int) {
+    mlen := m.len()
+    if count <= 0 || start < 0 || start > mlen - count { << }
+    old_n := dst.len
+    dst.resize_zero(old_n + count)
+    unsafe {
+        ffi.memcpy(ffi.offset(ffi.bytes_ptr(dst), old_n), ffi.offset(m.raw_ptr(), start), count)
+    }
+}
+
+fn unwrap_ts33(raw33 int, last_raw $&int, wrap_off $&int) int {
+    r := raw33 & 0x1ffffffff
+    if *last_raw >= 0 {
+        diff := r - *last_raw
+        if diff < -TS_WRAP_HALF {
+            *wrap_off = *wrap_off + TS_WRAP_PERIOD
+        } else if diff > TS_WRAP_HALF {
+            *wrap_off = *wrap_off - TS_WRAP_PERIOD
+        }
+    }
+    *last_raw = r
+    << r + *wrap_off
+}
+
+fn ts33_signed_delta(raw_pts int, raw_dts int) int {
+    << (((raw_pts - raw_dts) + TS_WRAP_PERIOD + TS_WRAP_HALF) % TS_WRAP_PERIOD) - TS_WRAP_HALF
 }
 
 // ISO/IEC 13818-1 CRC-32/MPEG-2 (poly 0x04C11DB7, init 0xFFFFFFFF, MSB-first, no xorout)
@@ -614,6 +682,13 @@ fn write_mpegts_impl(src &mmap.Mapping, streams &[]media.StreamInfo, out_path st
         base := src.raw_ptr()
         pay_buf := ffi.malloc(max_pay_need)
         pes_scratch := ffi.malloc(32)
+        if ffi.is_null(pay_buf) || ffi.is_null(pes_scratch) {
+            if !ffi.is_null(pay_buf) { ffi.free(pay_buf) }
+            if !ffi.is_null(pes_scratch) { ffi.free(pes_scratch) }
+            close_ts_writer($&tw)
+            _ := fout.close()
+            >> errors.new("mpegts: out of memory")
+        }
         while true {
             $best := -1
             $best_dts := 0
@@ -723,8 +798,8 @@ struct TsTrackAcc {
     pps []u8
     vps []u8
     adts_asc []u8
-    es_offset int
-    es_data []u8
+    last_raw_ts int
+    ts_wrap_off int
 }
 
 fn build_avcc_from_sps_pps(sps &[]u8, pps &[]u8) []u8 {
@@ -796,7 +871,7 @@ fn find_annexb_start(buf &[]u8, from int) int {
     << -1
 }
 
-fn flush_pes_unit(tr $&TsTrackAcc, collect_es bool) {
+fn flush_pes_unit(tr $&TsTrackAcc, collect_es bool, tw $&TsBufferedWriter) {
     if !tr.has_cur || tr.cur_buf.len < 9 {
         tr.cur_buf = []u8{}
         tr.has_cur = false
@@ -819,13 +894,31 @@ fn flush_pes_unit(tr $&TsTrackAcc, collect_es bool) {
 
     $pts := tr.cur_pts
     $dts := tr.cur_dts
+    $has_p := false
+    $raw_p := 0
     if (flags & 0x80) != 0 && 9 + 5 <= buf.len {
         p := parse_pes_ts(buf, 9)
-        if p >= 0 { pts = p dts = p }
+        if p >= 0 {
+            raw_p = p
+            has_p = true
+        }
     }
     if (flags & 0xC0) == 0xC0 && 9 + 10 <= buf.len {
         d := parse_pes_ts(buf, 14)
-        if d >= 0 { dts = d }
+        if d >= 0 {
+            dts = unwrap_ts33(d, $&tr.last_raw_ts, $&tr.ts_wrap_off)
+            if has_p {
+                pts = dts + ts33_signed_delta(raw_p, d)
+            } else {
+                pts = dts
+            }
+        } else if has_p {
+            pts = unwrap_ts33(raw_p, $&tr.last_raw_ts, $&tr.ts_wrap_off)
+            dts = pts
+        }
+    } else if has_p {
+        pts = unwrap_ts33(raw_p, $&tr.last_raw_ts, $&tr.ts_wrap_off)
+        dts = pts
     }
 
     if tr.kind == media.TRACK_VIDEO {
@@ -904,9 +997,10 @@ fn flush_pes_unit(tr $&TsTrackAcc, collect_es bool) {
 
         if collect_es {
             if avcc_pkt.len > 0 {
-                for k in 0:avcc_pkt.len { tr.es_data.push(avcc_pkt[k]) }
+                off := ts_writer_pos(tw)
+                ts_write_slice(tw, &avcc_pkt)
                 tr.stream.samples.push(media.SampleEntry{
-                    offset: 0, size: avcc_pkt.len, pts: pts, dts: dts, duration: 0, is_key: is_key
+                    offset: off, size: avcc_pkt.len, pts: pts, dts: dts, duration: 0, is_key: is_key
                 })
             }
         } else {
@@ -945,9 +1039,12 @@ fn flush_pes_unit(tr $&TsTrackAcc, collect_es bool) {
             raw_sz := flen - hdr_sz
             frame_dur90 := (1024 * 90000) / sr
             if collect_es {
-                for k in (p + hdr_sz):(p + flen) { tr.es_data.push(buf[k]) }
+                off := ts_writer_pos(tw)
+                unsafe {
+                    ts_write_ptr_quiet(tw, ffi.offset(ffi.bytes_ptr(buf), p + hdr_sz), raw_sz)
+                }
                 tr.stream.samples.push(media.SampleEntry{
-                    offset: 0, size: raw_sz, pts: frame_pts, dts: frame_pts, duration: frame_dur90, is_key: true
+                    offset: off, size: raw_sz, pts: frame_pts, dts: frame_pts, duration: frame_dur90, is_key: true
                 })
             } else {
                 tr.stream.samples.push(media.SampleEntry{
@@ -960,8 +1057,11 @@ fn flush_pes_unit(tr $&TsTrackAcc, collect_es bool) {
     } else {
         raw_sz := buf.len - pay_start
         if collect_es {
-            for k in pay_start:buf.len { tr.es_data.push(buf[k]) }
-            tr.stream.samples.push(media.SampleEntry{offset: 0, size: raw_sz, pts: pts, dts: dts, duration: 0, is_key: true})
+            off := ts_writer_pos(tw)
+            unsafe {
+                ts_write_ptr_quiet(tw, ffi.offset(ffi.bytes_ptr(buf), pay_start), raw_sz)
+            }
+            tr.stream.samples.push(media.SampleEntry{offset: off, size: raw_sz, pts: pts, dts: dts, duration: 0, is_key: true})
         } else {
             tr.stream.samples.push(media.SampleEntry{offset: tr.cur_off, size: raw_sz, pts: pts, dts: dts, duration: 0, is_key: true})
         }
@@ -1005,6 +1105,17 @@ fn parse_internal(m &mmap.Mapping, path string, collect_es bool, es_out_path str
     }
     $pmt_pid := -1
     $tracks := []TsTrackAcc{}
+    $es_files := []os.File{}
+    $tw := empty_ts_writer()
+    if collect_es {
+        $fout := os.create(es_out_path + "") >>>
+        tw = new_ts_writer(&fout) >>> (err) {
+            _ := fout.close()
+            _ := os.remove(es_out_path + "")
+            >> errors.new(err.msg())
+        }
+        es_files.push(fout)
+    }
 
     $pos := 0
     while pos + stride <= sz {
@@ -1078,7 +1189,8 @@ fn parse_internal(m &mmap.Mapping, path string, collect_es bool, es_out_path str
                         tracks.push(TsTrackAcc{
                             pid: epid, stream_type: st, codec: codec, kind: kind,
                             stream: si, cur_buf: []u8{}, cur_pts: 0, cur_dts: 0, cur_off: 0, has_cur: false,
-                            sps: []u8{}, pps: []u8{}, vps: []u8{}, adts_asc: []u8{}, es_offset: 0, es_data: []u8{}
+                            sps: []u8{}, pps: []u8{}, vps: []u8{}, adts_asc: []u8{},
+                            last_raw_ts: -1, ts_wrap_off: 0
                         })
                         tid += 1
                     }
@@ -1091,13 +1203,16 @@ fn parse_internal(m &mmap.Mapping, path string, collect_es bool, es_out_path str
                 if tracks[ti].pid == pid {
                     if pusi {
                         if tracks[ti].has_cur {
-                            flush_pes_unit($&tracks[ti], collect_es)
+                            flush_pes_unit($&tracks[ti], collect_es, $&tw)
                         }
                         tracks[ti].has_cur = true
                         tracks[ti].cur_off = pos + ts_off
                     }
                     if tracks[ti].has_cur {
-                        for k in pay_off:pkt_end { tracks[ti].cur_buf.push(u8(rd_u8_map(m, k))) }
+                        chunk_n := pkt_end - pay_off
+                        if chunk_n > 0 && tracks[ti].cur_buf.len + chunk_n <= TS_MAX_PES_BYTES {
+                            append_mmap_slice($&tracks[ti].cur_buf, m, pay_off, chunk_n)
+                        }
                     }
                     <-
                 }
@@ -1109,34 +1224,27 @@ fn parse_internal(m &mmap.Mapping, path string, collect_es bool, es_out_path str
     // Flush trailing PES units
     for ti in 0:tracks.len {
         if tracks[ti].has_cur {
-            flush_pes_unit($&tracks[ti], collect_es)
+            flush_pes_unit($&tracks[ti], collect_es, $&tw)
         }
     }
 
-    // Write contiguous ES file if requested (for zero-error `.ts -> .mp4/.mkv` remux!)
-    $es_total := 0
+    // Flush & close streamed ES file if requested
     if collect_es {
-        // Compute exact sequential offsets per track in the ES file
-        $fout := os.create(es_out_path + "") >>>
-        // Notice: samples already stored global es_off interleaved across tracks!
-        // Wait: because tracks[ti].es_data only holds track ti's bytes, let's adjust sample offsets cleanly per track!
-        $file_off := 0
-        for ti in 0:tracks.len {
-            if tracks[ti].es_data.len > 0 {
-                // Rebase each sample of track ti from its running order within track ti
-                $cur_o := file_off
-                for si in 0:tracks[ti].stream.samples.len {
-                    tracks[ti].stream.samples[si].offset = cur_o
-                    cur_o += tracks[ti].stream.samples[si].size
-                }
-                fd_es := fout.descriptor() >>>
-                unsafe {
-                    es_total += ts_write_raw_fd(fd_es, ffi.bytes_ptr(&tracks[ti].es_data), tracks[ti].es_data.len) >>>
-                }
-                file_off += tracks[ti].es_data.len
-            }
+        _ := flush_ts_writer($&tw) >>> (err) {
+            close_ts_writer($&tw)
+            _ := es_files[0].close()
+            _ := os.remove(es_out_path + "")
+            >> errors.new(err.msg())
         }
-        fout.close() >>>
+        if tw.has_err {
+            emsg := tw.err_msg + ""
+            close_ts_writer($&tw)
+            _ := es_files[0].close()
+            _ := os.remove(es_out_path + "")
+            >> errors.new(emsg)
+        }
+        close_ts_writer($&tw)
+        es_files[0].close() >>>
     }
 
     // Finalize stream extradata, normalized timestamps, and durations
@@ -1460,6 +1568,10 @@ pub struct LiveTsDemuxer {
     pps []u8
     vseq_emitted bool
     aseq_emitted bool
+    v_last_raw int
+    v_wrap_off int
+    a_last_raw int
+    a_wrap_off int
     out_q []TsLivePacket
 }
 
@@ -1480,6 +1592,10 @@ pub fn new_live_ts_demuxer() LiveTsDemuxer {
         pps: []u8{},
         vseq_emitted: false,
         aseq_emitted: false,
+        v_last_raw: -1,
+        v_wrap_off: 0,
+        a_last_raw: -1,
+        a_wrap_off: 0,
         out_q: []TsLivePacket{}
     }
 }
@@ -1506,13 +1622,28 @@ fn (d $&LiveTsDemuxer) flush_video_pes() {
     }
     $pts90 := 0
     $dts90 := 0
+    $has_p := false
+    $raw_p := 0
     if (flags & 0x80) != 0 && 9 + 5 <= buf.len {
         p := parse_pes_ts(buf, 9)
-        if p >= 0 { pts90 = p dts90 = p }
+        if p >= 0 { raw_p = p has_p = true }
     }
     if (flags & 0xC0) == 0xC0 && 9 + 10 <= buf.len {
         dv := parse_pes_ts(buf, 14)
-        if dv >= 0 { dts90 = dv }
+        if dv >= 0 {
+            dts90 = unwrap_ts33(dv, $&d.v_last_raw, $&d.v_wrap_off)
+            if has_p {
+                pts90 = dts90 + ts33_signed_delta(raw_p, dv)
+            } else {
+                pts90 = dts90
+            }
+        } else if has_p {
+            pts90 = unwrap_ts33(raw_p, $&d.v_last_raw, $&d.v_wrap_off)
+            dts90 = pts90
+        }
+    } else if has_p {
+        pts90 = unwrap_ts33(raw_p, $&d.v_last_raw, $&d.v_wrap_off)
+        dts90 = pts90
     }
     dts_ms := dts90 / 90
     cts_ms := (pts90 - dts90) / 90
@@ -1616,7 +1747,7 @@ fn (d $&LiveTsDemuxer) flush_audio_pes() {
     $pts90 := 0
     if (flags & 0x80) != 0 && 9 + 5 <= buf.len {
         p := parse_pes_ts(buf, 9)
-        if p >= 0 { pts90 = p }
+        if p >= 0 { pts90 = unwrap_ts33(p, $&d.a_last_raw, $&d.a_wrap_off) }
     }
     $dts_ms := pts90 / 90
     $p := pay_start
@@ -1733,7 +1864,10 @@ pub fn (d $&LiveTsDemuxer) feed_bytes(chunk &[]u8) {
                 d.v_has_pes = true
             }
             if d.v_has_pes {
-                for k in pay_off:pkt_end { d.v_pes.push(d.rx_buf[k]) }
+                chunk_n := pkt_end - pay_off
+                if chunk_n > 0 && d.v_pes.len + chunk_n <= TS_MAX_PES_BYTES {
+                    append_u8_slice($&d.v_pes, &d.rx_buf, pay_off, chunk_n)
+                }
             }
         } else if d.aud_pid >= 0 && pid == d.aud_pid {
             if pusi {
@@ -1741,7 +1875,10 @@ pub fn (d $&LiveTsDemuxer) feed_bytes(chunk &[]u8) {
                 d.a_has_pes = true
             }
             if d.a_has_pes {
-                for k in pay_off:pkt_end { d.a_pes.push(d.rx_buf[k]) }
+                chunk_n := pkt_end - pay_off
+                if chunk_n > 0 && d.a_pes.len + chunk_n <= TS_MAX_PES_BYTES {
+                    append_u8_slice($&d.a_pes, &d.rx_buf, pay_off, chunk_n)
+                }
             }
         }
         pos += TS_PACKET_SIZE

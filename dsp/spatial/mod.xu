@@ -7,6 +7,7 @@
 #strconv
 #strings
 media #"github.com/xulang-org/xum/core/media"
+platform #"github.com/xulang-org/xum/core/platform"
 detect #"github.com/xulang-org/xum/format/detect"
 mp4 #"github.com/xulang-org/xum/format/mp4"
 wav #"github.com/xulang-org/xum/format/wav"
@@ -380,7 +381,7 @@ pub fn run_spatial(opts &SpatialOptions) SpatialReport {
         }
     }
 
-    adat_path := opts.output_path + ".xum_spa_" + strconv.itoa(os.getpid()) + ".tmp"
+    adat_path := platform.unique_temp_path(platform.dir_of(&opts.output_path), ".xum_spa", ".tmp")
     if ac.len == 0 || ac == "wav" { ac = "aac" }
     $abr := opts.abitrate_kbps
     if abr <= 0 { abr = 160 }

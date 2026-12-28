@@ -14,13 +14,29 @@ pub const OS_MACOS = 0
 pub const OS_LINUX = 1
 pub const OS_WINDOWS = 2
 
+const POSIX_EINTR = 4
+const POSIX_IO_CHUNK = 134217728
+const KEY_XUM_TMP_SEQ = "xum.platform.tmp_seq"
+const KEY_XUM_DAEMON_SCHED = "xum.platform.daemon_sched"
+
 extern "C" {
     fn c_posix_read_raw(fd c_int, buf c_ptr, count c_size) i64 = "read"
     fn c_posix_write_raw(fd c_int, buf c_ptr, count c_size) i64 = "write"
+    fn c_posix_kill(pid c_int, sig c_int) c_int = "kill"
+}
+
+pub fn is_pid_alive(pid int) bool {
+    if pid <= 0 { << false }
+    if is_windows() { << true }
+    $rc := 0
+    unsafe { rc = int(c_posix_kill(c_int(pid), c_int(0))) }
+    << rc == 0
 }
 
 extern "C" link "kernel32" {
     fn c_win_get_std_handle(n_std_handle c_int) c_ptr = "GetStdHandle"
+    fn c_win_get_module_file_name_a(h_mod c_ptr, buf c_ptr, n_size u32) u32 = "GetModuleFileNameA"
+    fn c_win_get_module_file_name_w(h_mod c_ptr, buf c_ptr, n_size u32) u32 = "GetModuleFileNameW"
     fn c_win_read_file_raw(h_file c_ptr, buf c_ptr, n_bytes u32, read_out c_ptr, overlapped c_ptr) c_int = "ReadFile"
     fn c_win_write_file_raw(h_file c_ptr, buf c_ptr, n_bytes u32, written_out c_ptr, overlapped c_ptr) c_int = "WriteFile"
 }
@@ -52,8 +68,14 @@ pub unsafe fn write_raw_fd(fd int, ptr c_ptr, count int) int {
     }
     $done := 0
     while done < count {
-        n := int(c_posix_write_raw(i32(fd), ffi.offset(ptr, done), u64(count - done)))
-        if n <= 0 { >> errors.new("platform: write failed") }
+        $chunk := count - done
+        if chunk > POSIX_IO_CHUNK { chunk = POSIX_IO_CHUNK }
+        n := int(c_posix_write_raw(i32(fd), ffi.offset(ptr, done), u64(chunk)))
+        if n < 0 {
+            if ffi.errno() == POSIX_EINTR { -> }
+            >> errors.new("platform: write failed")
+        }
+        if n == 0 { >> errors.new("platform: write failed (0 bytes)") }
         done += n
     }
     << done
@@ -86,7 +108,14 @@ pub unsafe fn read_stdin_raw(buf c_ptr, count int) int {
         if int(ok) == 0 || r <= 0 { << 0 }
         << r
     }
-    << int(c_posix_read_raw(i32(0), buf, u64(count)))
+    $chunk := count
+    if chunk > POSIX_IO_CHUNK { chunk = POSIX_IO_CHUNK }
+    while true {
+        n := int(c_posix_read_raw(i32(0), buf, u64(chunk)))
+        if n < 0 && ffi.errno() == POSIX_EINTR { -> }
+        << n
+    }
+    << 0
 }
 
 pub unsafe fn write_stdout_raw(buf c_ptr, count int) int {
@@ -101,8 +130,14 @@ pub unsafe fn write_stdout_raw(buf c_ptr, count int) int {
     }
     $done := 0
     while done < count {
-        n := int(c_posix_write_raw(i32(1), ffi.offset(buf, done), u64(count - done)))
-        if n <= 0 { << -1 }
+        $chunk := count - done
+        if chunk > POSIX_IO_CHUNK { chunk = POSIX_IO_CHUNK }
+        n := int(c_posix_write_raw(i32(1), ffi.offset(buf, done), u64(chunk)))
+        if n < 0 {
+            if ffi.errno() == POSIX_EINTR { -> }
+            << -1
+        }
+        if n == 0 { << -1 }
         done += n
     }
     << done
@@ -180,7 +215,15 @@ pub fn dir_of(path &string) string {
         c := path[i] & 255
         if c == 47 || c == 92 { last = i }
     }
-    if last <= 0 { << "." }
+    if last < 0 { << "." }
+    if last == 0 {
+        if (path[0] & 255) == 47 { << "/" }
+        if (path[0] & 255) == 92 { << "\\" }
+        << "."
+    }
+    if last == 2 && path.len >= 3 && (path[1] & 255) == 58 {
+        << path[0:3] + ""
+    }
     << path[0:last] + ""
 }
 
@@ -204,7 +247,104 @@ pub fn lib_filename(stem string) string {
     << "lib" + stem + ".so"
 }
 
-// Ordered list of dynamic library candidate paths (env override -> exe dir -> cwd -> system search).
+pub fn has_path_sep(p &string) bool {
+    for i in 0:p.len {
+        c := p[i] & 255
+        if c == 47 || c == 92 { << true }
+    }
+    << false
+}
+
+pub fn is_abs_path(p &string) bool {
+    if xu_target_os() == OS_WINDOWS {
+        if p.len >= 3 && (p[1] & 255) == 58 && ((p[2] & 255) == 92 || (p[2] & 255) == 47) {
+            << true
+        }
+        if p.len >= 2 && (((p[0] & 255) == 92 && (p[1] & 255) == 92) || ((p[0] & 255) == 47 && (p[1] & 255) == 47)) {
+            << true
+        }
+        << false
+    }
+    << p.len > 0 && (p[0] & 255) == 47
+}
+
+fn win_module_path_utf8() string {
+    if xu_target_os() != OS_WINDOWS { << "" }
+    unsafe {
+        $wbuf := []u16{}
+        wbuf.reserve(4096)
+        for _ in 0:4096 { wbuf.push(u16(0)) }
+        n := int(c_win_get_module_file_name_w(ffi.null(), ffi.u16_mut_ptr($&wbuf), u32(4096)))
+        if n > 0 && n < 4096 {
+            sub := wbuf[0:n]
+            << ffi.utf16le_words_to_utf8(&sub)
+        }
+        buf := ffi.calloc(4096)
+        if !ffi.is_null(buf) {
+            na := int(c_win_get_module_file_name_a(ffi.null(), buf, u32(4096)))
+            if na > 0 && na < 4096 {
+                s := ffi.string_n(buf, na)
+                ffi.free(buf)
+                << s
+            }
+            ffi.free(buf)
+        }
+    }
+    << ""
+}
+
+fn win_module_dir_ansi() string {
+    if xu_target_os() != OS_WINDOWS { << "" }
+    unsafe {
+        buf := ffi.calloc(4096)
+        if !ffi.is_null(buf) {
+            na := int(c_win_get_module_file_name_a(ffi.null(), buf, u32(4096)))
+            if na > 0 && na < 4096 {
+                s := ffi.string_n(buf, na)
+                ffi.free(buf)
+                << dir_of(&s)
+            }
+            ffi.free(buf)
+        }
+    }
+    << ""
+}
+
+pub fn exe_path() string {
+    if xu_target_os() == OS_WINDOWS {
+        wp := win_module_path_utf8()
+        if wp.len > 0 { << wp }
+    }
+    args := os.args()
+    if args.len > 0 && args[0].len > 0 {
+        exe := args[0] + ""
+        if is_abs_path(&exe) { << exe }
+        if has_path_sep(&exe) {
+            cwd := os.getwd()
+            if cwd.len > 0 { << join_path(cwd + "", exe + "") }
+        }
+        << exe
+    }
+    << ""
+}
+
+pub fn exe_dir() string {
+    if xu_target_os() == OS_WINDOWS {
+        wp := win_module_path_utf8()
+        if wp.len > 0 && has_path_sep(&wp) {
+            << dir_of(&wp)
+        }
+    }
+    env_d := os.getenv("ZB_EXE_DIR")
+    if env_d.len > 0 { << env_d }
+    ep := exe_path()
+    if ep.len > 0 && has_path_sep(&ep) {
+        << dir_of(&ep)
+    }
+    << os.getwd()
+}
+
+// Ordered list of dynamic library candidate paths (env override -> exe dir -> repo cwd/native -> system search).
 pub fn native_lib_candidates(env_var string, stem string) []string {
     $cands := []string{}
     if env_var.len > 0 {
@@ -212,34 +352,81 @@ pub fn native_lib_candidates(env_var string, stem string) []string {
         if ep.len > 0 { cands.push(ep) }
     }
     lib := lib_filename(stem + "")
-    args := os.args()
-    if args.len > 0 {
-        exe := args[0] + ""
-        ed := dir_of(&exe)
+    nd := os.getenv("XUM_NATIVE_DIR")
+    if nd.len > 0 {
+        cands.push(join_path(nd + "", lib + ""))
+    }
+    ed := exe_dir()
+    if ed.len > 0 {
         cands.push(join_path(join_path(ed + "", "native"), lib + ""))
         cands.push(join_path(ed + "", lib + ""))
     }
+    $ed_ansi := ""
+    if xu_target_os() == OS_WINDOWS {
+        ed_ansi = win_module_dir_ansi()
+        if ed_ansi.len > 0 && ed_ansi != ed {
+            cands.push(join_path(join_path(ed_ansi + "", "native"), lib + ""))
+            cands.push(join_path(ed_ansi + "", lib + ""))
+        }
+    }
     cwd := os.getwd()
-    if cwd.len > 0 {
+    is_repo_cwd := cwd.len > 0 && try_exists_plat(join_path(cwd + "", "xu.xun"))
+    has_win_cwd_nat := xu_target_os() == OS_WINDOWS && cwd.len > 0 && cwd != ed && try_exists_plat(join_path(cwd + "", "native"))
+    if is_repo_cwd || has_win_cwd_nat {
         cands.push(join_path(join_path(cwd + "", "native"), lib + ""))
-        cands.push(join_path(cwd + "", lib + ""))
     }
     // Also check "lib<stem>.dll" on Windows MinGW builds as a secondary alias
     if xu_target_os() == OS_WINDOWS {
         alt := "lib" + stem + ".dll"
-        if args.len > 0 {
-            exe := args[0] + ""
-            ed := dir_of(&exe)
+        if nd.len > 0 {
+            cands.push(join_path(nd + "", alt + ""))
+        }
+        if ed.len > 0 {
             cands.push(join_path(join_path(ed + "", "native"), alt + ""))
             cands.push(join_path(ed + "", alt + ""))
         }
-        if cwd.len > 0 {
+        if ed_ansi.len > 0 && ed_ansi != ed {
+            cands.push(join_path(join_path(ed_ansi + "", "native"), alt + ""))
+            cands.push(join_path(ed_ansi + "", alt + ""))
+        }
+        if is_repo_cwd || has_win_cwd_nat {
             cands.push(join_path(join_path(cwd + "", "native"), alt + ""))
         }
         cands.push(alt)
     }
     cands.push(lib)
     << cands
+}
+
+pub fn unique_temp_path(dir string, prefix string, ext string) string {
+    $d := dir + ""
+    if d.len == 0 { d = temp_dir() }
+    $seq := 0
+    unsafe {
+        seq = atomic_add(ffi.process_slot(&KEY_XUM_TMP_SEQ), 1)
+    }
+    name := prefix + "_" + strconv.itoa(os.getpid()) + "_" + strconv.itoa(seq) + "_" + strconv.itoa(now_ns() & 0x7FFFFFFF) + ext
+    << join_path(d, name)
+}
+
+pub fn stage_output_path(dst_path string) string {
+    << unique_temp_path(dir_of(&dst_path), ".xum_stage", ".tmp")
+}
+
+pub fn mark_daemon_scheduler_active() {
+    unsafe {
+        atomic_store(ffi.process_slot(&KEY_XUM_DAEMON_SCHED), 1)
+    }
+}
+
+pub fn is_daemon_scheduler_active() bool {
+    unsafe {
+        << atomic_load(ffi.process_slot(&KEY_XUM_DAEMON_SCHED)) != 0
+    }
+}
+
+pub fn should_manage_cli_scheduler() bool {
+    << !is_daemon_scheduler_active()
 }
 
 fn try_rename_plat(old_p string, new_p string) bool {
