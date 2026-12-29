@@ -1,0 +1,429 @@
+@"github.com/xu-language/xum/cli/updater"
+
+#crypto/ed25519
+#encoding/base64
+#encoding/json
+#net/http
+#os
+#strconv
+#strings
+#time
+
+pub fn updater_verify_sums_ed25519(sums_raw &string, sig_b64_raw &string, pub_b64_raw &string) bool {
+    ps := strings.trim_space(pub_b64_raw)
+    ss := strings.trim_space(sig_b64_raw)
+    if ps.len == 0 || ss.len == 0 { << false }
+    pub_raw := base64.decode_string(ps) >>> (e) {
+        _ := e.msg()
+        << false
+    }
+    sig_raw := base64.decode_string(ss) >>> (e) {
+        _ := e.msg()
+        << false
+    }
+    if pub_raw.len != 32 || sig_raw.len != 64 { << false }
+    msg := UPD_SIG_DOMAIN + "\n" + *sums_raw
+    << ed25519.verify(&pub_raw, &msg, &sig_raw)
+}
+
+fn upd_json_str(d &json.Doc, n int, key string, def string) string {
+    c := d.get(n, key)
+    if c >= 0 && d.is_string(c) {
+        << d.as_string(c) >>> (e) {
+            _ := e.msg()
+            << def + ""
+        }
+    }
+    << def + ""
+}
+
+fn is_retryable_upd_status(code int) bool {
+    << code == 400 || code == 429 || code == 500 || code == 502 || code == 503 || code == 504
+}
+
+fn upd_env_proxy(raw_url &string) string {
+    low := upd_to_lower(raw_url)
+    if updater_is_loopback_http_url(&low) { << "" }
+    if strings.has_prefix(&low, "https://") {
+        p := strings.trim_space(&os.getenv("HTTPS_PROXY"))
+        if p.len > 0 { << p }
+        p2 := strings.trim_space(&os.getenv("https_proxy"))
+        if p2.len > 0 { << p2 }
+    }
+    p3 := strings.trim_space(&os.getenv("HTTP_PROXY"))
+    if p3.len > 0 { << p3 }
+    p4 := strings.trim_space(&os.getenv("http_proxy"))
+    if p4.len > 0 { << p4 }
+    << ""
+}
+
+fn do_upd_http_once(c $&http.Client, raw_url &string, hdrs &string, err_out $&string) http.Response {
+    empty := ""
+    << c.do_extra("GET", raw_url + "", hdrs + "", &empty) >>> (e) {
+        *err_out = e.msg()
+        << http.new_response()
+    }
+}
+
+fn upd_sleep_ms(ms int) {
+    if ms <= 0 { << }
+    time.sleep(ms * 1000000) >>> (e) {
+        _ := e.msg()
+        <<
+    }
+}
+
+fn update_http_get(raw_url &string, allow_insecure_http bool, accept_hdr string, timeout_sec int, out_err $&string) http.Response {
+    if !updater_validate_url(raw_url, allow_insecure_http, out_err) {
+        << http.new_response()
+    }
+    $hdrs := "User-Agent: xum/" + XUM_VERSION + "\r\n"
+    if accept_hdr.len > 0 { hdrs = hdrs + "Accept: " + accept_hdr + "\r\n" }
+    $tok := os.getenv("GITHUB_TOKEN")
+    if tok.len == 0 { tok = os.getenv("GH_TOKEN") }
+    if tok.len > 0 && strings.has_prefix(raw_url, "https://api.github.com/") {
+        hdrs = hdrs + "Authorization: Bearer " + tok + "\r\n"
+    }
+    proxy := upd_env_proxy(raw_url)
+    $last_err := "unreachable"
+    for attempt in 0:3 {
+        $c := http.new_client()
+        c.set_timeout(timeout_sec * 1000000000)
+        c.set_dial_timeout(12 * 1000000000)
+        c.set_disable_compression(true)
+        if proxy.len > 0 { c.set_proxy(proxy + "") }
+        $err_s := ""
+        r := do_upd_http_once($&c, raw_url, &hdrs, $&err_s)
+        if err_s.len == 0 {
+            code := r.status_code()
+            if !is_retryable_upd_status(code) || attempt == 2 {
+                *out_err = ""
+                << r
+            }
+            last_err = "HTTP " + strconv.itoa(code)
+        } else {
+            last_err = err_s
+            if attempt == 2 {
+                *out_err = last_err
+                << http.new_response()
+            }
+        }
+        if attempt == 0 { upd_sleep_ms(400) }
+        else { upd_sleep_ms(1000) }
+    }
+    *out_err = "HTTP GET failed (" + *raw_url + "): " + last_err
+    << http.new_response()
+}
+
+fn try_upd_get_body(raw_url &string, allow_insecure_http bool, accept_hdr string, timeout_sec int, body_out $&string, err_out $&string) int {
+    r := update_http_get(raw_url, allow_insecure_http, accept_hdr, timeout_sec, err_out)
+    if err_out.len > 0 { << 0 }
+    *body_out = r.body()
+    << r.status_code()
+}
+
+fn parse_tag_from_release_json(raw &string) string {
+    d := json.parse(raw)
+    if !d.ok() || !d.is_dict(d.root()) { << "" }
+    t := upd_json_str(&d, d.root(), "tag_name", "")
+    if t.len > 0 { << strings.trim_space(&t) }
+    << ""
+}
+
+fn parse_asset_url_from_release_json(raw &string, asset_name &string) string {
+    d := json.parse(raw)
+    if !d.ok() || !d.is_dict(d.root()) { << "" }
+    arr := d.get(d.root(), "assets")
+    if arr < 0 || !d.is_list(arr) { << "" }
+    for i in 0:d.count(arr) {
+        it := d.at(arr, i)
+        nm := upd_json_str(&d, it, "name", "")
+        if nm == *asset_name { << upd_json_str(&d, it, "browser_download_url", "") }
+    }
+    << ""
+}
+
+fn try_fetch_sums(cands &[]string, bases &[]string, allow_insecure_http bool, sums_out $&string, url_out $&string, base_out $&string, err_out $&string) bool {
+    $last_e := "unreachable"
+    for i in 0:cands.len {
+        $sb := ""
+        $se := ""
+        st := try_upd_get_body(&cands[i], allow_insecure_http, "text/plain", 25, $&sb, $&se)
+        if st == 200 && sb.len >= 66 {
+            *sums_out = sb
+            *url_out = cands[i] + ""
+            *base_out = bases[i] + ""
+            << true
+        }
+        last_e = "HTTP " + strconv.itoa(st) + " " + se
+    }
+    *err_out = last_e
+    << false
+}
+
+fn check_optional_ed25519(sums_url &string, sums_raw &string, allow_insecure_http bool, sig_ok_out $&bool, out_err $&string) bool {
+    *sig_ok_out = false
+    pub_raw := os.getenv("XUM_UPDATE_ED25519_PUB")
+    pub_s := strings.trim_space(&pub_raw)
+    if pub_s.len == 0 {
+        *out_err = ""
+        << true
+    }
+    sig_url := *sums_url + ".sig"
+    $sig_body := ""
+    $sig_err := ""
+    st := try_upd_get_body(&sig_url, allow_insecure_http, "text/plain", 15, $&sig_body, $&sig_err)
+    if st != 200 || strings.trim_space(&sig_body).len == 0 {
+        *out_err = ""
+        << true
+    }
+    if !updater_verify_sums_ed25519(sums_raw, &sig_body, &pub_s) {
+        *out_err = "Ed25519 signature verification FAILED for " + *sums_url
+        << false
+    }
+    *sig_ok_out = true
+    *out_err = ""
+    << true
+}
+
+fn push_sums_pair(cands $&[]string, bases $&[]string, base &string) {
+    cands.push(*base + "/SHA256SUMS.txt")
+    bases.push(*base + "")
+    cands.push(*base + "/SHA256SUMS")
+    bases.push(*base + "")
+}
+
+pub fn updater_check_sync(requested_tag &string, url_override &string, allow_insecure_http bool, out_err $&string) UpdateInfo {
+    $info := empty_update_info()
+    $req_tag := strings.trim_space(requested_tag)
+    if req_tag.len > 0 && !strings.has_prefix(&req_tag, "v") && !strings.has_prefix(&req_tag, "V") {
+        req_tag = "v" + req_tag
+    }
+    $mirror := strings.trim_right(&strings.trim_space(url_override), "/")
+    if mirror.len == 0 {
+        env_m := strings.trim_space(&os.getenv("XUM_UPDATE_MIRROR"))
+        mirror = strings.trim_right(&env_m, "/")
+    }
+    is_custom := mirror.len > 0
+    $api_base := GITHUB_API_BASE
+    $web_base := GITHUB_WEB_BASE
+    $accept := "application/vnd.github+json"
+    if is_custom {
+        if !updater_validate_url(&mirror, allow_insecure_http, out_err) { << info }
+        info.source = mirror + ""
+        api_base = mirror + ""
+        web_base = mirror + ""
+        accept = "application/json"
+    } else {
+        info.source = "github:" + GITHUB_REPO
+    }
+
+    $api_url := api_base + "/latest"
+    if req_tag.len > 0 { api_url = api_base + "/tags/" + req_tag }
+    $rel_tag := ""
+    $rel_json := ""
+    $jb := ""
+    $je := ""
+    jst := try_upd_get_body(&api_url, allow_insecure_http, accept, 20, $&jb, $&je)
+    jtr := strings.trim_space(&jb)
+    if jst == 200 && strings.has_prefix(&jtr, "{") {
+        t := parse_tag_from_release_json(&jb)
+        if t.len > 0 {
+            rel_tag = t
+            rel_json = jb
+            info.tag = rel_tag + ""
+        }
+    }
+
+    $cands := []string{}
+    $bases := []string{}
+    if rel_json.len > 0 {
+        su := parse_asset_url_from_release_json(&rel_json, &"SHA256SUMS.txt")
+        if su.len > 0 {
+            cands.push(su)
+            bases.push(web_base + "/download/" + info.tag)
+        }
+        su2 := parse_asset_url_from_release_json(&rel_json, &"SHA256SUMS")
+        if su2.len > 0 {
+            cands.push(su2)
+            bases.push(web_base + "/download/" + info.tag)
+        }
+    }
+    if info.tag.len > 0 {
+        dt := web_base + "/download/" + info.tag
+        push_sums_pair($&cands, $&bases, &dt)
+        if is_custom {
+            dc := web_base + "/" + info.tag
+            push_sums_pair($&cands, $&bases, &dc)
+        }
+    } else if req_tag.len > 0 {
+        dr := web_base + "/download/" + req_tag
+        push_sums_pair($&cands, $&bases, &dr)
+        if is_custom {
+            dcr := web_base + "/" + req_tag
+            push_sums_pair($&cands, $&bases, &dcr)
+        }
+    } else {
+        dl := web_base + "/latest/download"
+        push_sums_pair($&cands, $&bases, &dl)
+    }
+    if is_custom { push_sums_pair($&cands, $&bases, &web_base) }
+
+    $sums_raw := ""
+    $dl_base := ""
+    $fetch_err := ""
+    if !try_fetch_sums(&cands, &bases, allow_insecure_http, $&sums_raw, $&info.checksums_url, $&dl_base, $&fetch_err) {
+        *out_err = "failed downloading SHA256SUMS from " + info.source + ": " + fetch_err
+        << info
+    }
+    $sig_ok := false
+    if !check_optional_ed25519(&info.checksums_url, &sums_raw, allow_insecure_http, $&sig_ok, out_err) {
+        << info
+    }
+    info.signature_verified = sig_ok
+    if info.tag.len == 0 {
+        if req_tag.len > 0 { info.tag = req_tag + "" }
+        else {
+            dv := updater_discover_version_from_sums(&sums_raw, &info.target)
+            if dv.len == 0 {
+                *out_err = "unable to determine latest xum version from " + info.checksums_url
+                << info
+            }
+            info.tag = "v" + dv
+        }
+    }
+    if strings.has_suffix(&dl_base, "/latest/download") {
+        dl_base = web_base + "/download/" + info.tag
+    }
+    info.release_url = web_base + "/tag/" + info.tag
+    ver := updater_strip_v_prefix(&info.tag)
+    info.latest_version = ver + ""
+    info.tag = "v" + ver
+    aname := updater_archive_for(&ver, &info.target)
+    info.archive_name = aname + ""
+    digest := updater_find_sha256_entry(&sums_raw, &aname)
+    if digest.len != 64 {
+        *out_err = "SHA256SUMS missing valid SHA-256 entry for " + aname
+        << info
+    }
+    info.expected_sha256 = digest
+    $aurl := ""
+    if rel_json.len > 0 { aurl = parse_asset_url_from_release_json(&rel_json, &aname) }
+    if aurl.len == 0 { aurl = strings.trim_right(&dl_base, "/") + "/" + aname }
+    info.archive_url = aurl
+    info.update_available = updater_compare_semver(&info.current_version, &ver) < 0
+    *out_err = ""
+    << info
+}
+
+fn print_upd_usage() {
+    println("usage: xum self-update [--check] [--version vX.Y.Z] [--url mirror] [--install-dir dir] [--rollback] [--force] [--allow-insecure-http] [--json]")
+    println("aliases: xum --check-update | xum --rollback-update")
+    println("env: XUM_UPDATE_MIRROR, XUM_UPDATE_ED25519_PUB")
+}
+
+pub fn updater_run_cli(args &[]string) int {
+    $check_only := false
+    $rollback := false
+    $force := false
+    $allow_http := false
+    $as_json := false
+    $req_ver := ""
+    $url_ov := ""
+    $install_dir := ""
+    $start_i := 1
+    if args.len >= 2 && (args[1] == "self-update" || args[1] == "selfupdate" || args[1] == "upgrade") {
+        start_i = 2
+    }
+    $i := start_i
+    while i < args.len {
+        a := args[i] + ""
+        if a == "--help" || a == "-h" {
+            print_upd_usage()
+            << 0
+        } else if a == "--check" || a == "-c" || a == "--check-update" { check_only = true }
+        else if a == "--rollback" || a == "--rollback-update" { rollback = true }
+        else if a == "--force" || a == "-f" { force = true }
+        else if a == "--allow-insecure-http" { allow_http = true }
+        else if a == "--json" { as_json = true }
+        else if a == "--app-bundle" || a == "--desktop" {
+            // Accepted for Unified Contract v1 CLI compatibility
+        } else if a == "--version" && i + 1 < args.len {
+            i += 1
+            req_ver = args[i] + ""
+        } else if (a == "--url" || a == "--mirror") && i + 1 < args.len {
+            i += 1
+            url_ov = args[i] + ""
+        } else if a == "--install-dir" && i + 1 < args.len {
+            i += 1
+            install_dir = args[i] + ""
+        } else {
+            eprintln("unknown self-update flag: " + a)
+            print_upd_usage()
+            << 1
+        }
+        i += 1
+    }
+    if rollback {
+        $err := ""
+        restored := updater_rollback_sync(&install_dir, $&err)
+        if err.len > 0 {
+            eprintln("rollback failed: " + err)
+            << 1
+        }
+        if as_json {
+            println("{\"ok\":true,\"rolled_back\":true,\"restored_path\":\"" + upd_json_escape(&restored) + "\"}")
+        } else {
+            println("Rolled back xum from backup: " + restored)
+        }
+        << 0
+    }
+    if check_only {
+        $err := ""
+        info := updater_check_sync(&req_ver, &url_ov, allow_http, $&err)
+        if err.len > 0 {
+            eprintln("update check failed: " + err)
+            << 1
+        }
+        if as_json {
+            println(updater_encode_info_json(&info))
+        } else {
+            println("Current version: " + info.current_version)
+            println("Latest version:  " + info.latest_version + " (" + info.tag + ")")
+            println("Target:          " + info.target)
+            println("Source:          " + info.source)
+            println("Archive:         " + info.archive_name)
+            println("SHA-256:         " + info.expected_sha256)
+            if info.signature_verified { println("Signature:       Ed25519 verified") }
+            if info.update_available {
+                println("Status:          update available — run 'xum self-update' to install")
+            } else {
+                println("Status:          up to date")
+            }
+        }
+        << 0
+    }
+    $err := ""
+    res := updater_apply_sync(&req_ver, &url_ov, &install_dir, force, allow_http, $&err)
+    if err.len > 0 {
+        if strings.has_prefix(&err, "already up to date") && !as_json {
+            println(err)
+            << 0
+        }
+        eprintln("self-update failed: " + err)
+        << 1
+    }
+    if as_json {
+        println(updater_encode_apply_json(&res))
+    } else {
+        println("Updated xum " + res.from_version + " -> " + res.to_version + " (" + res.target + ")")
+        println("  Installed: " + res.install_path)
+        if res.backup_path.len > 0 {
+            println("  Backup:    " + res.backup_path + " (restore via 'xum self-update --rollback')")
+        }
+        if res.companion_updated { println("  Companion: native/ bridge libraries refreshed") }
+        if res.signature_verified { println("  Signature: Ed25519 verified") }
+        println("  SHA-256:   " + res.sha256)
+    }
+    << 0
+}

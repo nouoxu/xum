@@ -1,0 +1,454 @@
+@"github.com/xu-language/xum/cli/updater"
+
+#strings
+
+pub const XUM_VERSION = "0.4.0"
+pub const GITHUB_REPO = "xu-language/xum"
+pub const GITHUB_API_BASE = "https://api.github.com/repos/xu-language/xum/releases"
+pub const GITHUB_WEB_BASE = "https://github.com/xu-language/xum/releases"
+pub const BIN_BASE_NAME = "xum"
+pub const UPD_SIG_DOMAIN = "xu-release-sums-v1"
+pub const UPD_MAX_ARCHIVE_BYTES = 134217728
+pub const UPD_MAX_EXTRACT_ENTRIES = 512
+
+pub struct UpdateInfo {
+    pub current_version string
+    pub latest_version string
+    pub tag string
+    pub target string
+    pub update_available bool
+    pub archive_name string
+    pub archive_url string
+    pub expected_sha256 string
+    pub checksums_url string
+    pub release_url string
+    pub signature_verified bool
+    pub source string
+}
+
+pub struct UpdateApplyResult {
+    pub from_version string
+    pub to_version string
+    pub target string
+    pub install_path string
+    pub backup_path string
+    pub companion_updated bool
+    pub signature_verified bool
+    pub sha256 string
+}
+
+pub fn empty_update_info() UpdateInfo {
+    << UpdateInfo{
+        current_version: XUM_VERSION,
+        latest_version: "",
+        tag: "",
+        target: updater_current_target_triple(),
+        update_available: false,
+        archive_name: "",
+        archive_url: "",
+        expected_sha256: "",
+        checksums_url: "",
+        release_url: "",
+        signature_verified: false,
+        source: ""
+    }
+}
+
+pub fn empty_update_apply_result() UpdateApplyResult {
+    << UpdateApplyResult{
+        from_version: XUM_VERSION,
+        to_version: "",
+        target: updater_current_target_triple(),
+        install_path: "",
+        backup_path: "",
+        companion_updated: false,
+        signature_verified: false,
+        sha256: ""
+    }
+}
+
+pub fn upd_to_lower(s &string) string {
+    $out := ""
+    for i in 0:s.len {
+        b := (*s)[i] & 255
+        if b >= 65 && b <= 90 { out.push_byte(b + 32) }
+        else { out.push_byte(b) }
+    }
+    << out
+}
+
+pub fn upd_index_of_byte(s &string, needle int, start int) int {
+    $i := start
+    if i < 0 { i = 0 }
+    while i < s.len {
+        if ((*s)[i] & 255) == needle { << i }
+        i += 1
+    }
+    << -1
+}
+
+fn upd_hex_nibble(b int) int {
+    if b >= 48 && b <= 57 { << b - 48 }
+    if b >= 65 && b <= 70 { << b - 55 }
+    if b >= 97 && b <= 102 { << b - 87 }
+    << -1
+}
+
+fn upd_sel(cond bool, a string, b string) string {
+    if cond { << a }
+    << b
+}
+
+pub fn upd_join_path(dir &string, name &string) string {
+    if dir.len == 0 { << *name + "" }
+    if name.len == 0 { << *dir + "" }
+    $d := *dir + ""
+    while d.len > 1 && (((d[d.len - 1] & 255) == 47) || ((d[d.len - 1] & 255) == 92)) {
+        d = d[0:(d.len - 1)]
+    }
+    $n := *name + ""
+    while n.len > 0 && (((n[0] & 255) == 47) || ((n[0] & 255) == 92)) {
+        n = n[1:n.len]
+    }
+    if const @target_os == "windows" { << d + "\\" + n }
+    << d + "/" + n
+}
+
+pub fn updater_current_target_triple() string {
+    $os_s := "linux"
+    if const @target_os == "macos" { os_s = "macos" }
+    else if const @target_os == "windows" { os_s = "windows" }
+    $arch_s := "x64"
+    if const @target_arch == "arm64" { arch_s = "arm64" }
+    else if const @target_arch == "x64" { arch_s = "x64" }
+    else if const @target_arch == "riscv64" { arch_s = "riscv64" }
+    else if const @target_arch == "loong64" { arch_s = "loongarch64" }
+    << os_s + "-" + arch_s
+}
+
+// Note: xum release archives include the leading `v` prefix: xum-v<ver>-<target>.(tar.gz|zip)
+pub fn updater_archive_for(ver &string, target &string) string {
+    $ext := ".tar.gz"
+    if strings.has_prefix(target, "windows-") { ext = ".zip" }
+    v := updater_strip_v_prefix(ver)
+    << BIN_BASE_NAME + "-v" + v + "-" + *target + ext
+}
+
+pub fn updater_strip_v_prefix(raw &string) string {
+    $s := strings.trim_space(raw)
+    if strings.has_prefix(&s, "v") || strings.has_prefix(&s, "V") { s = s[1:s.len] }
+    << s
+}
+
+fn parse_nonneg_int_strict(s &string) int {
+    t := strings.trim_space(s)
+    if t.len == 0 { << -1 }
+    $acc := 0
+    for i in 0:t.len {
+        b := t[i] & 255
+        if b < 48 || b > 57 { << -1 }
+        acc = acc * 10 + (b - 48)
+    }
+    << acc
+}
+
+fn parse_semver_core(ver &string, maj $&int, min $&int, pat $&int, pre $&string) bool {
+    $s := updater_strip_v_prefix(ver)
+    if s.len == 0 { << false }
+    plus := upd_index_of_byte(&s, 43, 0)
+    if plus >= 0 { s = s[0:plus] }
+    dash := upd_index_of_byte(&s, 45, 0)
+    if dash >= 0 {
+        *pre = s[(dash + 1):s.len]
+        s = s[0:dash]
+    } else {
+        *pre = ""
+    }
+    parts := strings.split(&s, ".")
+    if parts.len < 2 || parts.len > 3 { << false }
+    m0 := parse_nonneg_int_strict(&parts[0])
+    m1 := parse_nonneg_int_strict(&parts[1])
+    $m2 := 0
+    if parts.len == 3 { m2 = parse_nonneg_int_strict(&parts[2]) }
+    if m0 < 0 || m1 < 0 || m2 < 0 { << false }
+    *maj = m0
+    *min = m1
+    *pat = m2
+    << true
+}
+
+pub fn updater_compare_semver(a_raw &string, b_raw &string) int {
+    $am := 0
+    $an := 0
+    $ap := 0
+    $apr := ""
+    $bm := 0
+    $bn := 0
+    $bp := 0
+    $bpr := ""
+    ok_a := parse_semver_core(a_raw, $&am, $&an, $&ap, $&apr)
+    ok_b := parse_semver_core(b_raw, $&bm, $&bn, $&bp, $&bpr)
+    if !ok_a || !ok_b {
+        sa := updater_strip_v_prefix(a_raw)
+        sb := updater_strip_v_prefix(b_raw)
+        if sa == sb { << 0 }
+        if strings.compare(&sa, &sb) < 0 { << -1 }
+        << 1
+    }
+    if am < bm { << -1 }
+    if am > bm { << 1 }
+    if an < bn { << -1 }
+    if an > bn { << 1 }
+    if ap < bp { << -1 }
+    if ap > bp { << 1 }
+    if apr.len == 0 && bpr.len > 0 { << 1 }
+    if apr.len > 0 && bpr.len == 0 { << -1 }
+    if apr == bpr { << 0 }
+    if strings.compare(&apr, &bpr) < 0 { << -1 }
+    << 1
+}
+
+pub fn updater_is_loopback_http_url(u &string) bool {
+    low := upd_to_lower(u)
+    << strings.has_prefix(&low, "http://127.0.0.1:") ||
+       strings.has_prefix(&low, "http://127.0.0.1/") ||
+       strings.has_prefix(&low, "http://localhost:") ||
+       strings.has_prefix(&low, "http://localhost/") ||
+       strings.has_prefix(&low, "http://[::1]:") ||
+       strings.has_prefix(&low, "http://[::1]/") ||
+       low == "http://127.0.0.1" || low == "http://localhost" || low == "http://[::1]"
+}
+
+pub fn updater_validate_url(raw &string, allow_insecure_http bool, out_err $&string) bool {
+    trimmed := strings.trim_space(raw)
+    low := upd_to_lower(&trimmed)
+    if strings.has_prefix(&low, "https://") {
+        *out_err = ""
+        << true
+    }
+    if strings.has_prefix(&low, "http://") {
+        if allow_insecure_http || updater_is_loopback_http_url(&low) {
+            *out_err = ""
+            << true
+        }
+        *out_err = "insecure HTTP update URL refused (use https:// or pass --allow-insecure-http): " + *raw
+        << false
+    }
+    *out_err = "unsupported update URL scheme (expected https://): " + *raw
+    << false
+}
+
+pub fn updater_is_valid_hex_digest(hx &string) bool {
+    if hx.len != 64 { << false }
+    for i in 0:64 {
+        if upd_hex_nibble((*hx)[i] & 255) < 0 { << false }
+    }
+    << true
+}
+
+pub fn updater_find_sha256_entry(sums_raw &string, asset_name &string) string {
+    lines := strings.split(sums_raw, "\n")
+    for i in 0:lines.len {
+        ln := strings.trim_space(&lines[i])
+        if ln.len < 66 { -> }
+        hx_raw := ln[0:64]
+        hx := upd_to_lower(&hx_raw)
+        if !updater_is_valid_hex_digest(&hx) { -> }
+        rest_raw := ln[64:ln.len]
+        $fname := strings.trim_space(&rest_raw)
+        if strings.has_prefix(&fname, "*") {
+            tail := fname[1:fname.len]
+            fname = strings.trim_space(&tail)
+        }
+        if strings.has_prefix(&fname, "./") { fname = fname[2:fname.len] }
+        if fname == *asset_name || strings.has_suffix(&fname, "/" + *asset_name) {
+            << hx
+        }
+    }
+    << ""
+}
+
+pub fn updater_discover_version_from_sums(sums_raw &string, target &string) string {
+    lines := strings.split(sums_raw, "\n")
+    $ext := ".tar.gz"
+    if strings.has_prefix(target, "windows-") { ext = ".zip" }
+    pfx := BIN_BASE_NAME + "-v"
+    suf := "-" + *target + ext
+    for i in 0:lines.len {
+        ln := strings.trim_space(&lines[i])
+        if ln.len < 66 { -> }
+        rest_raw := ln[64:ln.len]
+        $fname := strings.trim_space(&rest_raw)
+        if strings.has_prefix(&fname, "*") {
+            tail := fname[1:fname.len]
+            fname = strings.trim_space(&tail)
+        }
+        if strings.has_prefix(&fname, "./") { fname = fname[2:fname.len] }
+        if strings.has_prefix(&fname, pfx + "") && strings.has_suffix(&fname, suf + "") && fname.len > pfx.len + suf.len {
+            mid := fname[pfx.len : (fname.len - suf.len)]
+            $maj := 0
+            $min := 0
+            $pat := 0
+            $pre := ""
+            if parse_semver_core(&mid, $&maj, $&min, $&pat, $&pre) {
+                << mid
+            }
+        }
+    }
+    << ""
+}
+
+pub fn updater_sanitize_archive_rel_path(raw_name &string, reject_colon bool, out_err $&string) string {
+    $p := strings.trim_space(raw_name)
+    p = strings.replace_all(&p, "\\", "/")
+    while strings.has_prefix(&p, "./") { p = p[2:p.len] }
+    p = strings.trim_left(&p, "/")
+    if p.len == 0 || p == "." {
+        *out_err = ""
+        << ""
+    }
+    if reject_colon && upd_index_of_byte(&p, 58, 0) >= 0 {
+        *out_err = "archive entry rejected (drive/colon path): " + *raw_name
+        << ""
+    }
+    parts := strings.split(&p, "/")
+    $clean := []string{}
+    for i in 0:parts.len {
+        seg := parts[i] + ""
+        if seg.len == 0 || seg == "." { -> }
+        if seg == ".." {
+            *out_err = "archive path traversal rejected: " + *raw_name
+            << ""
+        }
+        clean.push(seg)
+    }
+    *out_err = ""
+    if clean.len == 0 { << "" }
+    << strings.join(clean, "/")
+}
+
+fn upd_read_u16_le(s &string, off int) int {
+    << ((*s)[off] & 255) | (((*s)[off + 1] & 255) << 8)
+}
+
+fn upd_read_u32_le(s &string, off int) int {
+    << ((*s)[off] & 255) | (((*s)[off + 1] & 255) << 8) | (((*s)[off + 2] & 255) << 16) | (((*s)[off + 3] & 255) << 24)
+}
+
+pub fn updater_verify_binary_magic(data &string, target &string, out_err $&string) bool {
+    if data.len < 64 {
+        *out_err = "extracted binary too small (" + str(data.len) + " bytes)"
+        << false
+    }
+    if strings.has_prefix(target, "macos-") {
+        if upd_read_u32_le(data, 0) != 0xfeedfacf {
+            *out_err = "expected 64-bit Mach-O binary for " + *target
+            << false
+        }
+        $exp_cpu := 0x0100000c
+        if *target == "macos-x64" { exp_cpu = 0x01000007 }
+        if upd_read_u32_le(data, 4) != exp_cpu {
+            *out_err = "Mach-O cputype mismatch for " + *target
+            << false
+        }
+        *out_err = ""
+        << true
+    }
+    if strings.has_prefix(target, "linux-") {
+        if ((*data)[0] & 255) != 0x7f || ((*data)[1] & 255) != 69 ||
+           ((*data)[2] & 255) != 76 || ((*data)[3] & 255) != 70 {
+            *out_err = "expected ELF binary for " + *target
+            << false
+        }
+        $exp_em := 62
+        if *target == "linux-arm64" { exp_em = 183 }
+        else if *target == "linux-riscv64" { exp_em = 243 }
+        else if *target == "linux-loongarch64" { exp_em = 258 }
+        if upd_read_u16_le(data, 18) != exp_em {
+            *out_err = "ELF e_machine mismatch for " + *target
+            << false
+        }
+        *out_err = ""
+        << true
+    }
+    if strings.has_prefix(target, "windows-") {
+        if ((*data)[0] & 255) != 77 || ((*data)[1] & 255) != 90 {
+            *out_err = "expected PE MZ binary for " + *target
+            << false
+        }
+        pe_off := upd_read_u32_le(data, 0x3c)
+        if pe_off < 0 || pe_off + 24 > data.len {
+            *out_err = "invalid PE header offset for " + *target
+            << false
+        }
+        if ((*data)[pe_off] & 255) != 80 || ((*data)[pe_off + 1] & 255) != 69 ||
+           ((*data)[pe_off + 2] & 255) != 0 || ((*data)[pe_off + 3] & 255) != 0 {
+            *out_err = "invalid PE signature for " + *target
+            << false
+        }
+        $exp_pm := 0x8664
+        if *target == "windows-arm64" { exp_pm = 0xaa64 }
+        if upd_read_u16_le(data, pe_off + 4) != exp_pm {
+            *out_err = "PE machine mismatch for " + *target
+            << false
+        }
+        *out_err = ""
+        << true
+    }
+    *out_err = "unsupported update target: " + *target
+    << false
+}
+
+pub fn upd_json_escape(s &string) string {
+    $out := ""
+    hex := "0123456789abcdef"
+    for i in 0:s.len {
+        b := (*s)[i] & 255
+        if b == 34 { out = out + "\\\"" }
+        else if b == 92 { out = out + "\\\\" }
+        else if b == 10 { out = out + "\\n" }
+        else if b == 13 { out = out + "\\r" }
+        else if b == 9 { out = out + "\\t" }
+        else if b < 32 {
+            out = out + "\\u00"
+            out.push_byte(hex[(b >> 4) & 15] & 255)
+            out.push_byte(hex[b & 15] & 255)
+        } else {
+            out.push_byte(b)
+        }
+    }
+    << out
+}
+
+fn jstr(s &string) string { << "\"" + upd_json_escape(s) + "\"" }
+
+pub fn updater_encode_info_json(info &UpdateInfo) string {
+    << "{\"ok\":true" +
+       ",\"current_version\":" + jstr(&info.current_version) +
+       ",\"latest_version\":" + jstr(&info.latest_version) +
+       ",\"tag\":" + jstr(&info.tag) +
+       ",\"target\":" + jstr(&info.target) +
+       ",\"update_available\":" + upd_sel(info.update_available, "true", "false") +
+       ",\"is_app_bundle\":false" +
+       ",\"archive_name\":" + jstr(&info.archive_name) +
+       ",\"download_url\":" + jstr(&info.archive_url) +
+       ",\"expected_sha256\":" + jstr(&info.expected_sha256) +
+       ",\"checksums_url\":" + jstr(&info.checksums_url) +
+       ",\"release_url\":" + jstr(&info.release_url) +
+       ",\"signature_verified\":" + upd_sel(info.signature_verified, "true", "false") +
+       ",\"source\":" + jstr(&info.source) + "}"
+}
+
+pub fn updater_encode_apply_json(r &UpdateApplyResult) string {
+    << "{\"ok\":true" +
+       ",\"from_version\":" + jstr(&r.from_version) +
+       ",\"to_version\":" + jstr(&r.to_version) +
+       ",\"target\":" + jstr(&r.target) +
+       ",\"install_path\":" + jstr(&r.install_path) +
+       ",\"backup_path\":" + jstr(&r.backup_path) +
+       ",\"sha256\":" + jstr(&r.sha256) +
+       ",\"signature_verified\":" + upd_sel(r.signature_verified, "true", "false") +
+       ",\"app_bundle_updated\":false" +
+       ",\"companion_updated\":" + upd_sel(r.companion_updated, "true", "false") +
+       ",\"relaunch_required\":true}"
+}

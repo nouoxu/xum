@@ -42,6 +42,7 @@ cmd_inspect #"github.com/xu-language/xum/cli/cmd_inspect"
 cmd_format #"github.com/xu-language/xum/cli/cmd_format"
 cmd_ai #"github.com/xu-language/xum/cli/cmd_ai"
 cmd_agent #"github.com/xu-language/xum/cli/cmd_agent"
+updater #"github.com/xu-language/xum/cli/updater"
 sound_ai #"github.com/xu-language/xum/dsp/sound_ai"
 transcribe #"github.com/xu-language/xum/dsp/transcribe"
 
@@ -2281,6 +2282,9 @@ fn main() int {
         << 0
     }
     sub := args[1] + ""
+    if sub == "self-update" || sub == "selfupdate" || sub == "upgrade" || sub == "--check-update" || sub == "--rollback-update" {
+        << updater.updater_run_cli(&args)
+    }
     if sub == "version" || sub == "--version" || sub == "-v" {
         os_n := platform.os_name()
         $verbose := false

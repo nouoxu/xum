@@ -494,6 +494,7 @@ fn print_usage(version string) {
     println("7. FFmpeg / FFprobe Drop-In Compatibility & Utilities:")
     println("  --ffmpeg      Run FFmpeg-style flags & -filter_complex DAG natively")
     println("  --ffprobe     Run FFprobe-style JSON/CSV/Flat media inspection (alias: ffprobe)")
+    println("  self-update   SHA-256 verified self-update (--check, --rollback, --mirror, --json)")
     println("  version / help  Print version/hardware info or command-specific help")
     println("")
     println("Run `xum help <command>` or `xum <command> --help` for flags and examples.")

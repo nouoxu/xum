@@ -27,6 +27,7 @@ check: sdk-check
 
 test: sdk-check native
 	$(XU_ENV) $(XU) run $(XU_FAST_FLAGS) tests/test_all.xu
+	$(XU_ENV) $(XU) run $(XU_FAST_FLAGS) tests/updater_test.xu
 
 bench: build
 	python3 bench/run_m0_verify.py

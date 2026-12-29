@@ -1,0 +1,309 @@
+@main
+
+upd #"github.com/xu-language/xum/cli/updater"
+#archive/tar
+#archive/zip
+#compress/gzip
+#crypto/ed25519
+#crypto/sha256
+#encoding/base64
+#net
+#net/http
+#os
+#strconv
+#strings
+
+struct Suite {
+    passed int
+    failed int
+}
+
+fn (s $&Suite) check(cond bool, msg string) {
+    if cond { s.passed += 1 }
+    else {
+        s.failed += 1
+        println("  [FAIL] " + msg)
+    }
+}
+
+fn push_u16_le(dst $&string, v int) {
+    dst.push_byte(v & 255)
+    dst.push_byte((v >> 8) & 255)
+}
+
+fn push_u32_le(dst $&string, v int) {
+    dst.push_byte(v & 255)
+    dst.push_byte((v >> 8) & 255)
+    dst.push_byte((v >> 16) & 255)
+    dst.push_byte((v >> 24) & 255)
+}
+
+fn make_fake_binary(target &string, fill int) string {
+    $b := ""
+    if strings.has_prefix(target, "macos-") {
+        push_u32_le($&b, 0xfeedfacf)
+        if *target == "macos-x64" { push_u32_le($&b, 0x01000007) }
+        else { push_u32_le($&b, 0x0100000c) }
+    } else if strings.has_prefix(target, "linux-") {
+        b.push_byte(0x7f)
+        b.push_byte(69)
+        b.push_byte(76)
+        b.push_byte(70)
+        for _ in 4:18 { b.push_byte(0) }
+        if *target == "linux-arm64" { push_u16_le($&b, 183) }
+        else if *target == "linux-riscv64" { push_u16_le($&b, 243) }
+        else if *target == "linux-loongarch64" { push_u16_le($&b, 258) }
+        else { push_u16_le($&b, 62) }
+    } else if strings.has_prefix(target, "windows-") {
+        b.push_byte(77)
+        b.push_byte(90)
+        for _ in 2:0x3c { b.push_byte(0) }
+        push_u32_le($&b, 0x40)
+        b.push_byte(80)
+        b.push_byte(69)
+        b.push_byte(0)
+        b.push_byte(0)
+        if *target == "windows-arm64" { push_u16_le($&b, 0xaa64) }
+        else { push_u16_le($&b, 0x8664) }
+    }
+    while b.len < 128 { b.push_byte(fill & 255) }
+    << b
+}
+
+fn build_zip_bytes(names &[]string, bodies &[]string) string {
+    $zw := zip.new_writer()
+    for i in 0:names.len {
+        _ := zw.write_file(&names[i], &bodies[i]) >>> (e) {
+            _ := e.msg()
+            << ""
+        }
+    }
+    _ := zw.close() >>> (e) {
+        _ := e.msg()
+        << ""
+    }
+    << zw.bytes()
+}
+
+fn build_targz_bytes(names &[]string, bodies &[]string) string {
+    $tw := tar.new_writer()
+    for i in 0:names.len {
+        _ := tw.write_file(&names[i], &bodies[i], 493) >>> (e) {
+            _ := e.msg()
+            << ""
+        }
+    }
+    _ := tw.close() >>> (e) {
+        _ := e.msg()
+        << ""
+    }
+    tb := tw.bytes()
+    << gzip.compress(&tb) >>> (e) {
+        _ := e.msg()
+        << ""
+    }
+}
+
+fn try_net_close(fd int) {
+    _ := net.conn_close(fd) >>> (e) {
+        _ := e.msg()
+        <<
+    }
+}
+
+fn try_http_write(fd int, code int, ctype string, body &string) {
+    _ := http.write(fd, code, ctype, body) >>> (e) {
+        _ := e.msg()
+        <<
+    }
+}
+
+fn try_conn_read(fd int) string {
+    << net.conn_read(fd, 8192) >>> (e) {
+        _ := e.msg()
+        << ""
+    }
+}
+
+fn try_net_accept(lfd int) int {
+    << net.accept(lfd) >>> (e) {
+        _ := e.msg()
+        << -1
+    }
+}
+
+fn try_remove_all(p string) {
+    _ := os.remove_all(p) >>> (e) {
+        _ := e.msg()
+        <<
+    }
+}
+
+fn try_mkdir_all(p string) {
+    _ := os.mkdir_all(p) >>> (e) {
+        _ := e.msg()
+        <<
+    }
+}
+
+fn try_write_file(p string, data string) bool {
+    pc := p + ""
+    _ := os.write(p, data) >>> (e) {
+        println("  [FAIL] write " + pc + ": " + e.msg())
+        << false
+    }
+    << true
+}
+
+fn read_or_empty(p &string) string {
+    << os.read(*p + "") >>> (e) {
+        _ := e.msg()
+        << ""
+    }
+}
+
+fn try_http_stop(url_s string) {
+    $hc := http.new_client()
+    hc.set_timeout(2 * 1000000000)
+    _ := hc.get(url_s) >>> (e) {
+        _ := e.msg()
+        <<
+    }
+}
+
+fn mock_server(lfd int, ver string, arch_name string, good_arch string, bad_arch string, sums_txt string, json_body string, done_ch chan int) {
+    for _ in 0:30 {
+        fd := try_net_accept(lfd)
+        if fd < 0 { <- }
+        req := try_conn_read(fd)
+        lines := strings.split(&req, "\r\n")
+        $path := "/"
+        if lines.len > 0 {
+            parts := strings.split(&lines[0], " ")
+            if parts.len >= 2 { path = parts[1] + "" }
+        }
+        if path == "/__stop" {
+            ok_s := "bye"
+            try_http_write(fd, 200, "text/plain", &ok_s)
+            try_net_close(fd)
+            <-
+        } else if path == "/latest" || path == "/bad/latest" {
+            try_http_write(fd, 200, "application/json", &json_body)
+        } else if path == "/download/v" + ver + "/SHA256SUMS.txt" || path == "/SHA256SUMS.txt" || path == "/bad/download/v" + ver + "/SHA256SUMS.txt" {
+            try_http_write(fd, 200, "text/plain", &sums_txt)
+        } else if path == "/download/v" + ver + "/" + arch_name {
+            try_http_write(fd, 200, "application/octet-stream", &good_arch)
+        } else if path == "/bad/download/v" + ver + "/" + arch_name {
+            try_http_write(fd, 200, "application/octet-stream", &bad_arch)
+        } else {
+            nf := "not found: " + path
+            try_http_write(fd, 404, "text/plain", &nf)
+        }
+        try_net_close(fd)
+    }
+    try_net_close(lfd)
+    done_ch <- 1
+}
+
+fn main() int {
+    $s := Suite{passed: 0, failed: 0}
+    s.check(upd.updater_compare_semver(&"0.3.9", &"0.4.0") < 0, "semver 0.3.9 < 0.4.0")
+    s.check(upd.updater_archive_for(&"0.4.0", &"macos-arm64") == "xum-v0.4.0-macos-arm64.tar.gz", "archive name includes v prefix")
+    s.check(upd.updater_archive_for(&"0.4.0", &"windows-x64") == "xum-v0.4.0-windows-x64.zip", "windows archive uses zip")
+    ch_a := "a"
+    fake_sums := strings.repeat(&ch_a, 64) + "  xum-v9.8.7-macos-arm64.tar.gz\n"
+    s.check(upd.updater_discover_version_from_sums(&fake_sums, &"macos-arm64") == "9.8.7", "discovers version from xum-vX.Y.Z archive")
+
+    $uerr := ""
+    s.check(!upd.updater_validate_url(&"http://remote.example/rel", false, $&uerr), "rejects remote HTTP")
+    s.check(upd.updater_validate_url(&"http://127.0.0.1:9000/rel", false, $&uerr), "allows loopback HTTP")
+    s.check(upd.updater_validate_url(&"https://github.com/xu-language/xum", false, $&uerr), "allows HTTPS")
+
+    priv := ed25519.generate_key() >>> (e) {
+        println("  [FAIL] keygen: " + e.msg())
+        <<< 1
+    }
+    pub_raw := ed25519.public(&priv) >>> (e) {
+        println("  [FAIL] pub: " + e.msg())
+        <<< 1
+    }
+    pub_b64 := base64.encode_to_string(pub_raw + "")
+    m_ok := upd.UPD_SIG_DOMAIN + "\n" + fake_sums
+    sig_ok := ed25519.sign(&priv, &m_ok) >>> (e) {
+        println("  [FAIL] sign: " + e.msg())
+        <<< 1
+    }
+    sig_ok_b64 := base64.encode_to_string(sig_ok + "")
+    m_bad := upd.UPD_SIG_DOMAIN + "\nBAD"
+    sig_bad := ed25519.sign(&priv, &m_bad) >>> (e) {
+        println("  [FAIL] sign bad: " + e.msg())
+        <<< 1
+    }
+    sig_bad_b64 := base64.encode_to_string(sig_bad + "")
+    s.check(upd.updater_verify_sums_ed25519(&fake_sums, &sig_ok_b64, &pub_b64), "accepts valid Ed25519 sig")
+    s.check(!upd.updater_verify_sums_ed25519(&fake_sums, &sig_bad_b64, &pub_b64), "rejects tampered Ed25519 sig")
+
+    tgt := upd.updater_current_target_triple()
+    ver := "9.9.9"
+    arch_name := upd.updater_archive_for(&ver, &tgt)
+    $bin_name := "xum"
+    if strings.has_prefix(&tgt, "windows-") { bin_name = "xum.exe" }
+    old_b := make_fake_binary(&tgt, 0x41)
+    new_b := make_fake_binary(&tgt, 0x5A)
+    names := ["xum-v" + ver + "-" + tgt + "/" + bin_name, "xum-v" + ver + "-" + tgt + "/native/libxum_bridge.so"]
+    bodies := [new_b + "", "BRIDGE-V2"]
+    $good_arch := ""
+    if strings.has_suffix(&arch_name, ".zip") { good_arch = build_zip_bytes(&names, &bodies) }
+    else { good_arch = build_targz_bytes(&names, &bodies) }
+    bad_arch := good_arch + "CORRUPT"
+    good_sha_raw := sha256.sum256(good_arch + "")
+    good_sha := upd.upd_to_lower(&good_sha_raw)
+    sums_txt := good_sha + "  " + arch_name + "\n"
+    json_body := "{\"tag_name\":\"v" + ver + "\",\"assets\":[]}"
+
+    $ln := net.listen_on("tcp", "127.0.0.1:0") >>> (e) {
+        println("  [FAIL] listen: " + e.msg())
+        <<< 1
+    }
+    addr := ln.addr()
+    lfd := ln.detach_fd()
+    done_ch := chan int{cap: 1}
+    xu mock_server(lfd, ver + "", arch_name + "", good_arch + "", bad_arch + "", sums_txt + "", json_body + "", done_ch)
+
+    base_url := "http://" + addr
+    bad_url := "http://" + addr + "/bad"
+    tmp := "/tmp/xum_upd_test_" + strconv.itoa(os.getpid())
+    try_remove_all(tmp + "")
+    try_mkdir_all(tmp + "/native")
+    dst_b := upd.upd_join_path(&tmp, &bin_name)
+    dst_n := tmp + "/native/libxum_bridge.so"
+    s.check(try_write_file(dst_b + "", old_b + ""), "seed fake xum")
+    s.check(try_write_file(dst_n + "", "BRIDGE-V1"), "seed fake native bridge")
+
+    $ec := ""
+    info := upd.updater_check_sync(&"", &base_url, false, $&ec)
+    s.check(ec.len == 0 && info.update_available && info.archive_name == arch_name, "check_sync discovers xum-v9.9.9")
+
+    $eb := ""
+    _ := upd.updater_apply_sync(&"", &bad_url, &tmp, false, false, $&eb)
+    s.check(strings.contains(&eb, "SHA-256") && read_or_empty(&dst_b) == old_b && read_or_empty(&dst_n) == "BRIDGE-V1", "tampered archive rejected before extraction")
+
+    $ea := ""
+    res := upd.updater_apply_sync(&"", &base_url, &tmp, false, false, $&ea)
+    s.check(ea.len == 0 && res.companion_updated && read_or_empty(&dst_b) == new_b && read_or_empty(&dst_n) == "BRIDGE-V2", "apply replaces xum and refreshes native/")
+
+    $er := ""
+    rb := upd.updater_rollback_sync(&tmp, $&er)
+    s.check(er.len == 0 && rb == dst_b && read_or_empty(&dst_b) == old_b, "rollback restores xum bit-for-bit")
+
+    cli_args := ["xum", "self-update", "--check", "--json", "--url", base_url + ""]
+    s.check(upd.updater_run_cli(&cli_args) == 0, "updater_run_cli --check --json exits 0")
+
+    try_http_stop(base_url + "/__stop")
+    _ := <- done_ch
+    try_remove_all(tmp + "")
+
+    println("[XUM UPDATER TESTS] passed=" + str(s.passed) + " failed=" + str(s.failed))
+    if s.failed > 0 { <<< 1 }
+    << 0
+}
