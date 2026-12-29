@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/graph/batch"
+@"github.com/xu-language/xum/graph/batch"
 
 #encoding/json
 #errors
@@ -6,17 +6,17 @@
 #strconv
 #strings
 #sync/pool
-ver #"github.com/xulang-org/xum/core/version"
-platform #"github.com/xulang-org/xum/core/platform"
-hash #"github.com/xulang-org/xum/format/hash"
-codegen #"github.com/xulang-org/xum/gpu_filter/codegen"
-ir #"github.com/xulang-org/xum/graph/ir"
-backend #"github.com/xulang-org/xum/graph/backend"
-scheduler #"github.com/xulang-org/xum/graph/scheduler"
-hw #"github.com/xulang-org/xum/codec/hw"
-audio #"github.com/xulang-org/xum/codec/audio"
-av1 #"github.com/xulang-org/xum/codec/av1"
-cfmt #"github.com/xulang-org/xum/cli/fmt"
+ver #"github.com/xu-language/xum/core/version"
+platform #"github.com/xu-language/xum/core/platform"
+hash #"github.com/xu-language/xum/format/hash"
+codegen #"github.com/xu-language/xum/gpu_filter/codegen"
+ir #"github.com/xu-language/xum/graph/ir"
+backend #"github.com/xu-language/xum/graph/backend"
+scheduler #"github.com/xu-language/xum/graph/scheduler"
+hw #"github.com/xu-language/xum/codec/hw"
+audio #"github.com/xu-language/xum/codec/audio"
+av1 #"github.com/xu-language/xum/codec/av1"
+cfmt #"github.com/xu-language/xum/cli/fmt"
 
 // Multi-File Native M:N Parallel Batch Pipeline Engine (`xum batch`):
 //   Scans a directory for media files, skips completed outputs when `--skip-existing` is set,

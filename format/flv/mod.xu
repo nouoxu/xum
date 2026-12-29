@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/format/flv"
+@"github.com/xu-language/xum/format/flv"
 
 #errors
 #ffi
@@ -6,10 +6,10 @@
 #os
 #os/mmap
 #strconv
-rational #"github.com/xulang-org/xum/core/rational"
-media #"github.com/xulang-org/xum/core/media"
-platform #"github.com/xulang-org/xum/core/platform"
-bitstream #"github.com/xulang-org/xum/format/bitstream"
+rational #"github.com/xu-language/xum/core/rational"
+media #"github.com/xu-language/xum/core/media"
+platform #"github.com/xu-language/xum/core/platform"
+bitstream #"github.com/xu-language/xum/format/bitstream"
 
 // 100% Pure Xu, memory-safe, zero-copy FLV (Flash Video) demuxer & muxer.
 // Supports H.264 (AVC), legacy HEVC (codec_id 12), Enhanced-RTMP HEVC ("hvc1"),

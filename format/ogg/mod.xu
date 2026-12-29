@@ -1,13 +1,13 @@
-@"github.com/xulang-org/xum/format/ogg"
+@"github.com/xu-language/xum/format/ogg"
 
 #errors
 #ffi
 #os
 #os/mmap
 #strconv
-rational #"github.com/xulang-org/xum/core/rational"
-media #"github.com/xulang-org/xum/core/media"
-platform #"github.com/xulang-org/xum/core/platform"
+rational #"github.com/xu-language/xum/core/rational"
+media #"github.com/xu-language/xum/core/media"
+platform #"github.com/xu-language/xum/core/platform"
 
 // 100% Pure-Xu Zero-Copy Ogg (.ogg / .opus) Demuxer & Muxer (RFC 3533 / RFC 7845 / Vorbis).
 // - Demuxer: Parses OggS page headers, segment lacing tables, continued packets, OpusHead/OpusTags,

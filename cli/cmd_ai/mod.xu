@@ -1,24 +1,24 @@
-@"github.com/xulang-org/xum/cli/cmd_ai"
+@"github.com/xu-language/xum/cli/cmd_ai"
 
 #encoding/json
 #strconv
 #strings
 #sync/pool
-platform #"github.com/xulang-org/xum/core/platform"
-hw #"github.com/xulang-org/xum/codec/hw"
-audio #"github.com/xulang-org/xum/codec/audio"
-ir #"github.com/xulang-org/xum/graph/ir"
-dsl #"github.com/xulang-org/xum/graph/dsl"
-vision #"github.com/xulang-org/xum/graph/vision"
-digest #"github.com/xulang-org/xum/graph/digest"
-coreml #"github.com/xulang-org/xum/graph/coreml"
-onnx #"github.com/xulang-org/xum/graph/onnx"
-imgfx #"github.com/xulang-org/xum/graph/imgfx"
-textedit #"github.com/xulang-org/xum/graph/textedit"
-verify #"github.com/xulang-org/xum/graph/verify"
-sound_ai #"github.com/xulang-org/xum/dsp/sound_ai"
-transcribe #"github.com/xulang-org/xum/dsp/transcribe"
-cfmt #"github.com/xulang-org/xum/cli/fmt"
+platform #"github.com/xu-language/xum/core/platform"
+hw #"github.com/xu-language/xum/codec/hw"
+audio #"github.com/xu-language/xum/codec/audio"
+ir #"github.com/xu-language/xum/graph/ir"
+dsl #"github.com/xu-language/xum/graph/dsl"
+vision #"github.com/xu-language/xum/graph/vision"
+digest #"github.com/xu-language/xum/graph/digest"
+coreml #"github.com/xu-language/xum/graph/coreml"
+onnx #"github.com/xu-language/xum/graph/onnx"
+imgfx #"github.com/xu-language/xum/graph/imgfx"
+textedit #"github.com/xu-language/xum/graph/textedit"
+verify #"github.com/xu-language/xum/graph/verify"
+sound_ai #"github.com/xu-language/xum/dsp/sound_ai"
+transcribe #"github.com/xu-language/xum/dsp/transcribe"
+cfmt #"github.com/xu-language/xum/cli/fmt"
 
 // AI-Native Apple Silicon ANE Vision, SoundAnalysis & Multimodal Digest CLI Commands (v3.7.0):
 //   xum ocr          — Multilingual ANE OCR + optional SRT export

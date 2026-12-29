@@ -1,10 +1,10 @@
-@"github.com/xulang-org/xum/agent/catalog"
+@"github.com/xu-language/xum/agent/catalog"
 
 #errors
 #io
 #strconv
 #strings
-cfmt #"github.com/xulang-org/xum/cli/fmt"
+cfmt #"github.com/xu-language/xum/cli/fmt"
 
 // Machine-Readable Command Catalog, Multi-Provider Tool Schemas (MCP/OpenAI/Anthropic/Gemini),
 // and Token-Efficient Agent SKILL.md Exporter.

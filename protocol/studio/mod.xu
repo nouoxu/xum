@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/protocol/studio"
+@"github.com/xu-language/xum/protocol/studio"
 
 #errors
 #io
@@ -8,18 +8,18 @@
 #strings
 #sync/pool
 #time
-live #"github.com/xulang-org/xum/protocol/live"
-media #"github.com/xulang-org/xum/core/media"
-detect #"github.com/xulang-org/xum/format/detect"
-inspect #"github.com/xulang-org/xum/format/inspect"
-metrics #"github.com/xulang-org/xum/metrics"
-key #"github.com/xulang-org/xum/dsp/key"
-beats #"github.com/xulang-org/xum/dsp/beats"
-audio_qc #"github.com/xulang-org/xum/dsp/audio_qc"
-hw #"github.com/xulang-org/xum/codec/hw"
-av1 #"github.com/xulang-org/xum/codec/av1"
-audio #"github.com/xulang-org/xum/codec/audio"
-cfmt #"github.com/xulang-org/xum/cli/fmt"
+live #"github.com/xu-language/xum/protocol/live"
+media #"github.com/xu-language/xum/core/media"
+detect #"github.com/xu-language/xum/format/detect"
+inspect #"github.com/xu-language/xum/format/inspect"
+metrics #"github.com/xu-language/xum/metrics"
+key #"github.com/xu-language/xum/dsp/key"
+beats #"github.com/xu-language/xum/dsp/beats"
+audio_qc #"github.com/xu-language/xum/dsp/audio_qc"
+hw #"github.com/xu-language/xum/codec/hw"
+av1 #"github.com/xu-language/xum/codec/av1"
+audio #"github.com/xu-language/xum/codec/audio"
+cfmt #"github.com/xu-language/xum/cli/fmt"
 
 // 100% Pure-Xu Zero-Dependency Interactive Web Media Studio (`xum studio`):
 //   Built directly on `#net` TCP sockets with strict path-jail security.

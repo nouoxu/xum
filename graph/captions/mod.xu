@@ -1,14 +1,14 @@
-@"github.com/xulang-org/xum/graph/captions"
+@"github.com/xu-language/xum/graph/captions"
 
 #errors
 #strconv
 #strings
-media #"github.com/xulang-org/xum/core/media"
-detect #"github.com/xulang-org/xum/format/detect"
-subtitle #"github.com/xulang-org/xum/format/subtitle"
-ir #"github.com/xulang-org/xum/graph/ir"
-scheduler #"github.com/xulang-org/xum/graph/scheduler"
-hw #"github.com/xulang-org/xum/codec/hw"
+media #"github.com/xu-language/xum/core/media"
+detect #"github.com/xu-language/xum/format/detect"
+subtitle #"github.com/xu-language/xum/format/subtitle"
+ir #"github.com/xu-language/xum/graph/ir"
+scheduler #"github.com/xu-language/xum/graph/scheduler"
+hw #"github.com/xu-language/xum/codec/hw"
 
 // 100% Zero-Copy Hardware CoreText Vector Karaoke Caption Engine (`xum captions` v2.7):
 //   - Full UTF-8 / CJK (Chinese/Japanese/Korean) + English anti-aliased vector typography via macOS CoreText

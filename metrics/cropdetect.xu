@@ -1,12 +1,12 @@
-@"github.com/xulang-org/xum/metrics"
+@"github.com/xu-language/xum/metrics"
 
 #errors
 #ffi
 #os/mmap
 #strconv
-media #"github.com/xulang-org/xum/core/media"
-detect #"github.com/xulang-org/xum/format/detect"
-hw #"github.com/xulang-org/xum/codec/hw"
+media #"github.com/xu-language/xum/core/media"
+detect #"github.com/xu-language/xum/format/detect"
+hw #"github.com/xu-language/xum/codec/hw"
 
 // Hardware-Accelerated Black-Border / Letterbox Auto-Crop Detector (`xum cropdetect` & `xum run --auto-crop`).
 // Directly decodes up to N evenly spaced IDR keyframes on VideoToolbox ASIC (never decodes P/B frames!),

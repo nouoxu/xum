@@ -1,24 +1,24 @@
-@"github.com/xulang-org/xum/cli/cmd_audio"
+@"github.com/xu-language/xum/cli/cmd_audio"
 
 #flag
 #strconv
 #strings
-speed #"github.com/xulang-org/xum/format/speed"
-dsl #"github.com/xulang-org/xum/graph/dsl"
-loudness #"github.com/xulang-org/xum/dsp/loudness"
-mixer #"github.com/xulang-org/xum/dsp/mixer"
-enhance #"github.com/xulang-org/xum/dsp/enhance"
-spatial #"github.com/xulang-org/xum/dsp/spatial"
-master #"github.com/xulang-org/xum/dsp/master"
-beats #"github.com/xulang-org/xum/dsp/beats"
-stems #"github.com/xulang-org/xum/dsp/stems"
-key #"github.com/xulang-org/xum/dsp/key"
-avsync #"github.com/xulang-org/xum/dsp/sync"
-voice #"github.com/xulang-org/xum/dsp/voice"
-audio_qc #"github.com/xulang-org/xum/dsp/audio_qc"
-podcast #"github.com/xulang-org/xum/dsp/podcast"
-visual #"github.com/xulang-org/xum/preview/visual"
-cfmt #"github.com/xulang-org/xum/cli/fmt"
+speed #"github.com/xu-language/xum/format/speed"
+dsl #"github.com/xu-language/xum/graph/dsl"
+loudness #"github.com/xu-language/xum/dsp/loudness"
+mixer #"github.com/xu-language/xum/dsp/mixer"
+enhance #"github.com/xu-language/xum/dsp/enhance"
+spatial #"github.com/xu-language/xum/dsp/spatial"
+master #"github.com/xu-language/xum/dsp/master"
+beats #"github.com/xu-language/xum/dsp/beats"
+stems #"github.com/xu-language/xum/dsp/stems"
+key #"github.com/xu-language/xum/dsp/key"
+avsync #"github.com/xu-language/xum/dsp/sync"
+voice #"github.com/xu-language/xum/dsp/voice"
+audio_qc #"github.com/xu-language/xum/dsp/audio_qc"
+podcast #"github.com/xu-language/xum/dsp/podcast"
+visual #"github.com/xu-language/xum/preview/visual"
+cfmt #"github.com/xu-language/xum/cli/fmt"
 
 pub fn cmd_loudness(args &[]string) int {
     $fs := flag.new_set("loudness")

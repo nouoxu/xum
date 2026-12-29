@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/core/version"
+@"github.com/xu-language/xum/core/version"
 
 pub const XUM_VERSION = "0.3.9"
 

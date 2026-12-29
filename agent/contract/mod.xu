@@ -1,11 +1,11 @@
-@"github.com/xulang-org/xum/agent/contract"
+@"github.com/xu-language/xum/agent/contract"
 
 #errors
 #os
 #strconv
 #strings
-platform #"github.com/xulang-org/xum/core/platform"
-cfmt #"github.com/xulang-org/xum/cli/fmt"
+platform #"github.com/xu-language/xum/core/platform"
+cfmt #"github.com/xu-language/xum/cli/fmt"
 
 // Agent Contract, Typed Errors, NDJSON Progress, Path Sandbox, and Budget Guards.
 

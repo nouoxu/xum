@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/protocol/live"
+@"github.com/xu-language/xum/protocol/live"
 
 #crypto/aes
 #crypto/cipher
@@ -10,12 +10,12 @@
 #strconv
 #strings
 #time
-color #"github.com/xulang-org/xum/core/color"
-media #"github.com/xulang-org/xum/core/media"
-rational #"github.com/xulang-org/xum/core/rational"
-bitstream #"github.com/xulang-org/xum/format/bitstream"
-cmaf #"github.com/xulang-org/xum/format/cmaf"
-hls #"github.com/xulang-org/xum/protocol/hls"
+color #"github.com/xu-language/xum/core/color"
+media #"github.com/xu-language/xum/core/media"
+rational #"github.com/xu-language/xum/core/rational"
+bitstream #"github.com/xu-language/xum/format/bitstream"
+cmaf #"github.com/xu-language/xum/format/cmaf"
+hls #"github.com/xu-language/xum/protocol/hls"
 
 pub const PKT_VIDEO = 1
 pub const PKT_AUDIO = 2

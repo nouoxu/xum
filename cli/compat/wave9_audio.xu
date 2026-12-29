@@ -1,9 +1,9 @@
-@"github.com/xulang-org/xum/cli/compat"
+@"github.com/xu-language/xum/cli/compat"
 
 #math
 #strconv
 #strings
-cfmt #"github.com/xulang-org/xum/cli/fmt"
+cfmt #"github.com/xu-language/xum/cli/fmt"
 
 fn w9a_abs_f(v f64) f64 {
     if v < 0.0 { << 0.0 - v }

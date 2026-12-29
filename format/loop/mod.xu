@@ -1,14 +1,14 @@
-@"github.com/xulang-org/xum/format/loop"
+@"github.com/xu-language/xum/format/loop"
 
 #errors
 #os
 #os/mmap
 #strconv
 #strings
-media #"github.com/xulang-org/xum/core/media"
-detect #"github.com/xulang-org/xum/format/detect"
-mp4 #"github.com/xulang-org/xum/format/mp4"
-mkv #"github.com/xulang-org/xum/format/mkv"
+media #"github.com/xu-language/xum/core/media"
+detect #"github.com/xu-language/xum/format/detect"
+mp4 #"github.com/xu-language/xum/format/mp4"
+mkv #"github.com/xu-language/xum/format/mkv"
 
 // 100% Pure-Xu Zero-Copy Lossless Seamless Looper (`xum loop`):
 //   Repeats any MP4/MOV/MKV/TS clip N times (`--count N`) or up to a target duration (`--duration S`)

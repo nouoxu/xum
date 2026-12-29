@@ -1,9 +1,9 @@
-@"github.com/xulang-org/xum/format/mp4"
+@"github.com/xu-language/xum/format/mp4"
 
 #errors
 #strconv
-rational #"github.com/xulang-org/xum/core/rational"
-media #"github.com/xulang-org/xum/core/media"
+rational #"github.com/xu-language/xum/core/rational"
+media #"github.com/xu-language/xum/core/media"
 
 // Unified ISOBMFF/MP4 presentation timeline, edit-list (`elst`) mapping,
 // and lossless `[start, end)` sample-range planner shared across `demux`, `mux`,

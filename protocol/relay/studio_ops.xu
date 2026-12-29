@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/protocol/relay"
+@"github.com/xu-language/xum/protocol/relay"
 
 #ffi
 #math
@@ -7,12 +7,12 @@
 #strconv
 #strings
 #time
-bitstream #"github.com/xulang-org/xum/format/bitstream"
-mp4 #"github.com/xulang-org/xum/format/mp4"
-media #"github.com/xulang-org/xum/core/media"
-hw #"github.com/xulang-org/xum/codec/hw"
-audio #"github.com/xulang-org/xum/codec/audio"
-live #"github.com/xulang-org/xum/protocol/live"
+bitstream #"github.com/xu-language/xum/format/bitstream"
+mp4 #"github.com/xu-language/xum/format/mp4"
+media #"github.com/xu-language/xum/core/media"
+hw #"github.com/xu-language/xum/codec/hw"
+audio #"github.com/xu-language/xum/codec/audio"
+live #"github.com/xu-language/xum/protocol/live"
 
 const MAX_DELAY_QUEUE_ITEMS = 18000
 

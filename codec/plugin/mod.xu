@@ -1,10 +1,10 @@
-@"github.com/xulang-org/xum/codec/plugin"
+@"github.com/xu-language/xum/codec/plugin"
 
 #ffi
 #os
 #strings
-platform #"github.com/xulang-org/xum/core/platform"
-hw #"github.com/xulang-org/xum/codec/hw"
+platform #"github.com/xu-language/xum/core/platform"
+hw #"github.com/xu-language/xum/codec/hw"
 
 // Cross-Platform Dynamic Codec & Runtime Plugin Architecture (dlopen / LoadLibrary ABI boundary).
 // Keeps xum core strictly MIT clean while dynamically discovering

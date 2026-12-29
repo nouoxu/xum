@@ -1,18 +1,18 @@
-@"github.com/xulang-org/xum/metrics"
+@"github.com/xu-language/xum/metrics"
 
 #math
 #sync/pool
-rational #"github.com/xulang-org/xum/core/rational"
-color #"github.com/xulang-org/xum/core/color"
-subtitle #"github.com/xulang-org/xum/format/subtitle"
-hw #"github.com/xulang-org/xum/codec/hw"
-av1 #"github.com/xulang-org/xum/codec/av1"
-audio #"github.com/xulang-org/xum/codec/audio"
-lut #"github.com/xulang-org/xum/gpu_filter/lut"
-loudness #"github.com/xulang-org/xum/dsp/loudness"
-key #"github.com/xulang-org/xum/dsp/key"
-avsync #"github.com/xulang-org/xum/dsp/sync"
-voice #"github.com/xulang-org/xum/dsp/voice"
+rational #"github.com/xu-language/xum/core/rational"
+color #"github.com/xu-language/xum/core/color"
+subtitle #"github.com/xu-language/xum/format/subtitle"
+hw #"github.com/xu-language/xum/codec/hw"
+av1 #"github.com/xu-language/xum/codec/av1"
+audio #"github.com/xu-language/xum/codec/audio"
+lut #"github.com/xu-language/xum/gpu_filter/lut"
+loudness #"github.com/xu-language/xum/dsp/loudness"
+key #"github.com/xu-language/xum/dsp/key"
+avsync #"github.com/xu-language/xum/dsp/sync"
+voice #"github.com/xu-language/xum/dsp/voice"
 
 // Full-Stack In-Process Engine Self-Test (`xum selftest`):
 //   Verifies hardware GPU/ASIC, AudioToolbox/Opus/AV1 plugins, M:N multi-core pool,

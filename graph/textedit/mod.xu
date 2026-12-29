@@ -1,10 +1,10 @@
-@"github.com/xulang-org/xum/graph/textedit"
+@"github.com/xu-language/xum/graph/textedit"
 
 #errors
 #strings
-detect #"github.com/xulang-org/xum/format/detect"
-trim #"github.com/xulang-org/xum/format/trim"
-transcribe #"github.com/xulang-org/xum/dsp/transcribe"
+detect #"github.com/xu-language/xum/format/detect"
+trim #"github.com/xu-language/xum/format/trim"
+transcribe #"github.com/xu-language/xum/dsp/transcribe"
 
 // Descript-Style Text-Based Video Editor (`xum text-edit`):
 //   Edits video & audio directly by words, phrases, or spoken fillers using

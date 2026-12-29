@@ -1,16 +1,16 @@
-@"github.com/xulang-org/xum/cli/compat"
+@"github.com/xu-language/xum/cli/compat"
 
 #io
 #os
 #strconv
 #strings
-color #"github.com/xulang-org/xum/core/color"
-media #"github.com/xulang-org/xum/core/media"
-platform #"github.com/xulang-org/xum/core/platform"
-rational #"github.com/xulang-org/xum/core/rational"
-detect #"github.com/xulang-org/xum/format/detect"
-hw #"github.com/xulang-org/xum/codec/hw"
-cfmt #"github.com/xulang-org/xum/cli/fmt"
+color #"github.com/xu-language/xum/core/color"
+media #"github.com/xu-language/xum/core/media"
+platform #"github.com/xu-language/xum/core/platform"
+rational #"github.com/xu-language/xum/core/rational"
+detect #"github.com/xu-language/xum/format/detect"
+hw #"github.com/xu-language/xum/codec/hw"
+cfmt #"github.com/xu-language/xum/cli/fmt"
 
 // FFprobe CLI Compatibility Layer (`xum ffprobe ...` / `xum --ffprobe ...`):
 // Emits ffprobe-compatible JSON, default (key=value / nokey=1 / noprint_wrappers=1),

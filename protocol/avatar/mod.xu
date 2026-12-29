@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/protocol/avatar"
+@"github.com/xu-language/xum/protocol/avatar"
 
 #encoding/json
 #errors
@@ -6,10 +6,10 @@
 #os/exec
 #strconv
 #strings
-platform #"github.com/xulang-org/xum/core/platform"
-ver #"github.com/xulang-org/xum/core/version"
-hw #"github.com/xulang-org/xum/codec/hw"
-wav #"github.com/xulang-org/xum/format/wav"
+platform #"github.com/xu-language/xum/core/platform"
+ver #"github.com/xu-language/xum/core/version"
+hw #"github.com/xu-language/xum/codec/hw"
+wav #"github.com/xu-language/xum/format/wav"
 
 pub struct AvatarLiveConfig {
     pub model_path string

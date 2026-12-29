@@ -1,8 +1,8 @@
-@"github.com/xulang-org/xum/cli/compat"
+@"github.com/xu-language/xum/cli/compat"
 
 #strconv
 #strings
-cfmt #"github.com/xulang-org/xum/cli/fmt"
+cfmt #"github.com/xu-language/xum/cli/fmt"
 
 fn is_workflow_stripped_flag(arg &string) bool {
     a := strings.to_lower(arg)

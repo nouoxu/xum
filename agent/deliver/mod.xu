@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/agent/deliver"
+@"github.com/xu-language/xum/agent/deliver"
 
 #errors
 #math
@@ -6,16 +6,16 @@
 #os/mmap
 #strconv
 #strings
-media #"github.com/xulang-org/xum/core/media"
-detect #"github.com/xulang-org/xum/format/detect"
-mp4 #"github.com/xulang-org/xum/format/mp4"
-ir #"github.com/xulang-org/xum/graph/ir"
-scheduler #"github.com/xulang-org/xum/graph/scheduler"
-hw #"github.com/xulang-org/xum/codec/hw"
-loudness #"github.com/xulang-org/xum/dsp/loudness"
-audio_enc #"github.com/xulang-org/xum/dsp/audio_enc"
-master #"github.com/xulang-org/xum/dsp/master"
-cfmt #"github.com/xulang-org/xum/cli/fmt"
+media #"github.com/xu-language/xum/core/media"
+detect #"github.com/xu-language/xum/format/detect"
+mp4 #"github.com/xu-language/xum/format/mp4"
+ir #"github.com/xu-language/xum/graph/ir"
+scheduler #"github.com/xu-language/xum/graph/scheduler"
+hw #"github.com/xu-language/xum/codec/hw"
+loudness #"github.com/xu-language/xum/dsp/loudness"
+audio_enc #"github.com/xu-language/xum/dsp/audio_enc"
+master #"github.com/xu-language/xum/dsp/master"
+cfmt #"github.com/xu-language/xum/cli/fmt"
 
 // Goal-Driven Platform Delivery Engine (`xum deliver`):
 //   Translates high-level platform targets (douyin, tiktok, shorts, reels, xiaohongshu,

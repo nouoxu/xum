@@ -1,15 +1,15 @@
-@"github.com/xulang-org/xum/cli/compat"
+@"github.com/xu-language/xum/cli/compat"
 
 #errors
 #math
 #os
 #strconv
 #strings
-media #"github.com/xulang-org/xum/core/media"
-webp #"github.com/xulang-org/xum/format/webp"
-apng #"github.com/xulang-org/xum/format/apng"
-overlay #"github.com/xulang-org/xum/gpu_filter/overlay"
-cfmt #"github.com/xulang-org/xum/cli/fmt"
+media #"github.com/xu-language/xum/core/media"
+webp #"github.com/xu-language/xum/format/webp"
+apng #"github.com/xu-language/xum/format/apng"
+overlay #"github.com/xu-language/xum/gpu_filter/overlay"
+cfmt #"github.com/xu-language/xum/cli/fmt"
 
 fn w7_clamp_i(v int, lo int, hi int) int {
     if v < lo { << lo }

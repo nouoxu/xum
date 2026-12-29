@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/dsp/sound_ai"
+@"github.com/xu-language/xum/dsp/sound_ai"
 
 #errors
 #ffi
@@ -6,13 +6,13 @@
 #strconv
 #strings
 #time
-platform #"github.com/xulang-org/xum/core/platform"
-loudness #"github.com/xulang-org/xum/dsp/loudness"
+platform #"github.com/xu-language/xum/core/platform"
+loudness #"github.com/xu-language/xum/dsp/loudness"
 
 // Dynamic FFI front-end for macOS Apple Neural Engine (ANE) SoundAnalysis
 // (SNClassifySoundRequest / 300+ sound event classes) in libxum_audio_bridge.dylib.
 
-const KEY_XUM_SOUND_AI = "github.com/xulang-org/xum/dsp/sound_ai"
+const KEY_XUM_SOUND_AI = "github.com/xu-language/xum/dsp/sound_ai"
 const OFF_LOADED = 0
 const OFF_SYMS = 8
 

@@ -1,19 +1,19 @@
-@"github.com/xulang-org/xum/cli/compat"
+@"github.com/xu-language/xum/cli/compat"
 
 #errors
 #os
 #strconv
 #strings
-platform #"github.com/xulang-org/xum/core/platform"
-media #"github.com/xulang-org/xum/core/media"
-detect #"github.com/xulang-org/xum/format/detect"
-concat #"github.com/xulang-org/xum/format/concat"
-mux #"github.com/xulang-org/xum/format/mux"
-ir #"github.com/xulang-org/xum/graph/ir"
-compose #"github.com/xulang-org/xum/graph/compose"
-grid #"github.com/xulang-org/xum/graph/grid"
-mixer #"github.com/xulang-org/xum/dsp/mixer"
-cfmt #"github.com/xulang-org/xum/cli/fmt"
+platform #"github.com/xu-language/xum/core/platform"
+media #"github.com/xu-language/xum/core/media"
+detect #"github.com/xu-language/xum/format/detect"
+concat #"github.com/xu-language/xum/format/concat"
+mux #"github.com/xu-language/xum/format/mux"
+ir #"github.com/xu-language/xum/graph/ir"
+compose #"github.com/xu-language/xum/graph/compose"
+grid #"github.com/xu-language/xum/graph/grid"
+mixer #"github.com/xu-language/xum/dsp/mixer"
+cfmt #"github.com/xu-language/xum/cli/fmt"
 
 // Generalized `-filter_complex` DAG executor + multi-stage A/V pipeline orchestrator.
 // Call hierarchy is strictly acyclic:

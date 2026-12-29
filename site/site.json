@@ -2,7 +2,7 @@
   "id": "xum",
   "name": "xum",
   "domain": "https://xum.xulang.org",
-  "repo": "https://github.com/xulang-org/xum",
+  "repo": "https://github.com/xu-language/xum",
   "category": "engine",
   "status": "active",
   "accent_dark": "#F59E0B",
@@ -114,7 +114,7 @@
     "link_label": { "en": "Install Options", "zh": "全部安装方式" },
     "lang": "sh",
     "lines": [
-      "brew install xulang-org/tap/xum",
+      "brew install xu-language/tap/xum",
       "xum spectrogram demo.wav -o spec.png --palette inferno",
       "xum run 4k_hdr.mp4 -o 1080p.mp4 --resize 1080p --hdr sdr --vcodec hevc",
       "xum serve --mcp --profile agent"
@@ -156,8 +156,8 @@
       "title": { "en": "Install xum", "zh": "安装 xum" },
       "summary": { "en": "Install prebuilt xum binaries via shell, PowerShell, or Homebrew.", "zh": "通过 Shell、PowerShell 或 Homebrew 安装预编译 xum。" },
       "html": {
-        "en": "<h1>Install xum</h1><p class=\"xu-hero-lead\" style=\"margin:0 0 24px;max-width:none;\">Single native AOT binary with zero FFmpeg or Python runtime dependencies.</p><section class=\"xu-panel\"><div class=\"xu-panel-head\"><span>macOS / Linux / Homebrew / Windows</span><a href=\"https://github.com/xulang-org/xum/releases\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Releases ↗</a></div><pre><code># Homebrew (macOS &amp; Linux)\nbrew install xulang-org/tap/xum\n\n# Shell installer (macOS &amp; Linux)\ncurl -fsSL https://github.com/xulang-org/xum/releases/latest/download/install.sh | sh\n\n# PowerShell (Windows x64)\nirm https://github.com/xulang-org/xum/releases/latest/download/install.ps1 | iex</code></pre></section>",
-        "zh": "<h1>安装 xum</h1><p class=\"xu-hero-lead\" style=\"margin:0 0 24px;max-width:none;\">单文件原生 AOT 二进制，不依赖外部 FFmpeg、Python 或 Node.js。</p><section class=\"xu-panel\"><div class=\"xu-panel-head\"><span>macOS / Linux / Homebrew / Windows</span><a href=\"https://github.com/xulang-org/xum/releases\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Releases ↗</a></div><pre><code># Homebrew (macOS 与 Linux)\nbrew install xulang-org/tap/xum\n\n# Shell 一键安装 (macOS 与 Linux)\ncurl -fsSL https://github.com/xulang-org/xum/releases/latest/download/install.sh | sh\n\n# PowerShell (Windows x64)\nirm https://github.com/xulang-org/xum/releases/latest/download/install.ps1 | iex</code></pre></section>"
+        "en": "<h1>Install xum</h1><p class=\"xu-hero-lead\" style=\"margin:0 0 24px;max-width:none;\">Single native AOT binary with zero FFmpeg or Python runtime dependencies.</p><section class=\"xu-panel\"><div class=\"xu-panel-head\"><span>macOS / Linux / Homebrew / Windows</span><a href=\"https://github.com/xu-language/xum/releases\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Releases ↗</a></div><pre><code># Homebrew (macOS &amp; Linux)\nbrew install xu-language/tap/xum\n\n# Shell installer (macOS &amp; Linux)\ncurl -fsSL https://github.com/xu-language/xum/releases/latest/download/install.sh | sh\n\n# PowerShell (Windows x64)\nirm https://github.com/xu-language/xum/releases/latest/download/install.ps1 | iex</code></pre></section>",
+        "zh": "<h1>安装 xum</h1><p class=\"xu-hero-lead\" style=\"margin:0 0 24px;max-width:none;\">单文件原生 AOT 二进制，不依赖外部 FFmpeg、Python 或 Node.js。</p><section class=\"xu-panel\"><div class=\"xu-panel-head\"><span>macOS / Linux / Homebrew / Windows</span><a href=\"https://github.com/xu-language/xum/releases\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Releases ↗</a></div><pre><code># Homebrew (macOS 与 Linux)\nbrew install xu-language/tap/xum\n\n# Shell 一键安装 (macOS 与 Linux)\ncurl -fsSL https://github.com/xu-language/xum/releases/latest/download/install.sh | sh\n\n# PowerShell (Windows x64)\nirm https://github.com/xu-language/xum/releases/latest/download/install.ps1 | iex</code></pre></section>"
       }
     }
   ]

@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/protocol/httpflv"
+@"github.com/xu-language/xum/protocol/httpflv"
 
 #crypto/sha1
 #crypto/tls
@@ -14,13 +14,13 @@
 #strings
 #sync/pool
 #time
-media #"github.com/xulang-org/xum/core/media"
-platform #"github.com/xulang-org/xum/core/platform"
-bitstream #"github.com/xulang-org/xum/format/bitstream"
-hw #"github.com/xulang-org/xum/codec/hw"
-audio #"github.com/xulang-org/xum/codec/audio"
-mpegts #"github.com/xulang-org/xum/format/mpegts"
-live #"github.com/xulang-org/xum/protocol/live"
+media #"github.com/xu-language/xum/core/media"
+platform #"github.com/xu-language/xum/core/platform"
+bitstream #"github.com/xu-language/xum/format/bitstream"
+hw #"github.com/xu-language/xum/codec/hw"
+audio #"github.com/xu-language/xum/codec/audio"
+mpegts #"github.com/xu-language/xum/format/mpegts"
+live #"github.com/xu-language/xum/protocol/live"
 
 pub struct HttpFlvUrl {
     pub use_tls bool

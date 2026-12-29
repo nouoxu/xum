@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/agent/cache"
+@"github.com/xu-language/xum/agent/cache"
 
 #crypto/sha256
 #errors
@@ -6,9 +6,9 @@
 #os/mmap
 #strconv
 #strings
-platform #"github.com/xulang-org/xum/core/platform"
-hash #"github.com/xulang-org/xum/format/hash"
-cfmt #"github.com/xulang-org/xum/cli/fmt"
+platform #"github.com/xu-language/xum/core/platform"
+hash #"github.com/xu-language/xum/format/hash"
+cfmt #"github.com/xu-language/xum/cli/fmt"
 
 // Content-Addressed Media Analysis Cache for Agent Workflows (`watch`, `digest`, `transcribe`, `find`).
 // Keys combine container-invariant media_sha256 (or raw SHA-256 + size for non-container files)

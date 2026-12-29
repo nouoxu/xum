@@ -1,16 +1,16 @@
-@"github.com/xulang-org/xum/graph/fx"
+@"github.com/xu-language/xum/graph/fx"
 
 #errors
 #math
 #strconv
 #strings
-media #"github.com/xulang-org/xum/core/media"
-detect #"github.com/xulang-org/xum/format/detect"
-ir #"github.com/xulang-org/xum/graph/ir"
-codegen #"github.com/xulang-org/xum/gpu_filter/codegen"
-scheduler #"github.com/xulang-org/xum/graph/scheduler"
-loudness #"github.com/xulang-org/xum/dsp/loudness"
-hw #"github.com/xulang-org/xum/codec/hw"
+media #"github.com/xu-language/xum/core/media"
+detect #"github.com/xu-language/xum/format/detect"
+ir #"github.com/xu-language/xum/graph/ir"
+codegen #"github.com/xu-language/xum/gpu_filter/codegen"
+scheduler #"github.com/xu-language/xum/graph/scheduler"
+loudness #"github.com/xu-language/xum/dsp/loudness"
+hw #"github.com/xu-language/xum/codec/hw"
 
 // Zero-Copy Single-Pass GPU Cinema, Retro & Audio-Reactive VFX Engine (`xum fx`):
 //   Executes any combination of 24 stackable GPU VFX shaders or 16 cinema presets directly

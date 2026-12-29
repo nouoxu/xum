@@ -1,12 +1,12 @@
-@"github.com/xulang-org/xum/metrics"
+@"github.com/xu-language/xum/metrics"
 
 #errors
 #ffi
 #math
 #os/mmap
-media #"github.com/xulang-org/xum/core/media"
-detect #"github.com/xulang-org/xum/format/detect"
-hw #"github.com/xulang-org/xum/codec/hw"
+media #"github.com/xu-language/xum/core/media"
+detect #"github.com/xu-language/xum/format/detect"
+hw #"github.com/xu-language/xum/codec/hw"
 
 // Single-Pass Hardware Broadcast Video Anomaly Detector (`xum anomalies`):
 //   Decodes Y-plane at 1,000+ fps on Apple VideoToolbox ASIC with 10-frame feed-ahead,

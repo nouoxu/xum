@@ -1,19 +1,19 @@
-@"github.com/xulang-org/xum/cli/cmd_agent"
+@"github.com/xu-language/xum/cli/cmd_agent"
 
 #errors
 #os
 #strconv
 #strings
-platform #"github.com/xulang-org/xum/core/platform"
-hw #"github.com/xulang-org/xum/codec/hw"
-contract #"github.com/xulang-org/xum/agent/contract"
-catalog #"github.com/xulang-org/xum/agent/catalog"
-cache #"github.com/xulang-org/xum/agent/cache"
-deliver #"github.com/xulang-org/xum/agent/deliver"
-watch #"github.com/xulang-org/xum/agent/watch"
-jobs #"github.com/xulang-org/xum/agent/jobs"
-workflow #"github.com/xulang-org/xum/agent/workflow"
-cfmt #"github.com/xulang-org/xum/cli/fmt"
+platform #"github.com/xu-language/xum/core/platform"
+hw #"github.com/xu-language/xum/codec/hw"
+contract #"github.com/xu-language/xum/agent/contract"
+catalog #"github.com/xu-language/xum/agent/catalog"
+cache #"github.com/xu-language/xum/agent/cache"
+deliver #"github.com/xu-language/xum/agent/deliver"
+watch #"github.com/xu-language/xum/agent/watch"
+jobs #"github.com/xu-language/xum/agent/jobs"
+workflow #"github.com/xu-language/xum/agent/workflow"
+cfmt #"github.com/xu-language/xum/cli/fmt"
 
 // Agent-Native CLI Command Suite (`schema`, `catalog`, `skill`, `deliver`, `workflow`, `watch`/`peek`, `find`, `job`, `cache`).
 

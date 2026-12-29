@@ -1,11 +1,11 @@
-@"github.com/xulang-org/xum/dsp/key"
+@"github.com/xu-language/xum/dsp/key"
 
 #errors
 #ffi
 #math
 #strings
-loudness #"github.com/xulang-org/xum/dsp/loudness"
-enhance #"github.com/xulang-org/xum/dsp/enhance"
+loudness #"github.com/xu-language/xum/dsp/loudness"
+enhance #"github.com/xu-language/xum/dsp/enhance"
 
 const NOTE_NAMES [12]string = [12]string{
     "C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"

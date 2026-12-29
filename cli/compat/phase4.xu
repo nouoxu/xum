@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/cli/compat"
+@"github.com/xu-language/xum/cli/compat"
 
 #errors
 #ffi
@@ -7,19 +7,19 @@
 #os/mmap
 #strconv
 #strings
-platform #"github.com/xulang-org/xum/core/platform"
-media #"github.com/xulang-org/xum/core/media"
-detect #"github.com/xulang-org/xum/format/detect"
-webp #"github.com/xulang-org/xum/format/webp"
-apng #"github.com/xulang-org/xum/format/apng"
-avif #"github.com/xulang-org/xum/format/avif"
-mkv #"github.com/xulang-org/xum/format/mkv"
-mp4 #"github.com/xulang-org/xum/format/mp4"
-loudness #"github.com/xulang-org/xum/dsp/loudness"
-audio_enc #"github.com/xulang-org/xum/dsp/audio_enc"
-hw #"github.com/xulang-org/xum/codec/hw"
-overlay #"github.com/xulang-org/xum/gpu_filter/overlay"
-cfmt #"github.com/xulang-org/xum/cli/fmt"
+platform #"github.com/xu-language/xum/core/platform"
+media #"github.com/xu-language/xum/core/media"
+detect #"github.com/xu-language/xum/format/detect"
+webp #"github.com/xu-language/xum/format/webp"
+apng #"github.com/xu-language/xum/format/apng"
+avif #"github.com/xu-language/xum/format/avif"
+mkv #"github.com/xu-language/xum/format/mkv"
+mp4 #"github.com/xu-language/xum/format/mp4"
+loudness #"github.com/xu-language/xum/dsp/loudness"
+audio_enc #"github.com/xu-language/xum/dsp/audio_enc"
+hw #"github.com/xu-language/xum/codec/hw"
+overlay #"github.com/xu-language/xum/gpu_filter/overlay"
+cfmt #"github.com/xu-language/xum/cli/fmt"
 
 // Phase 4 FFmpeg Compat Engines:
 //   - Still & animated lossless WebP (VP8L) + APNG encoders with full RGBA Alpha preservation

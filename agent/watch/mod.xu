@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/agent/watch"
+@"github.com/xu-language/xum/agent/watch"
 
 #encoding/base64
 #encoding/json
@@ -12,16 +12,16 @@
 #simd
 #strconv
 #strings
-platform #"github.com/xulang-org/xum/core/platform"
-media #"github.com/xulang-org/xum/core/media"
-detect #"github.com/xulang-org/xum/format/detect"
-subtitle #"github.com/xulang-org/xum/format/subtitle"
-hw #"github.com/xulang-org/xum/codec/hw"
-metrics #"github.com/xulang-org/xum/metrics"
-loudness #"github.com/xulang-org/xum/dsp/loudness"
-visual #"github.com/xulang-org/xum/preview/visual"
-vision #"github.com/xulang-org/xum/graph/vision"
-cfmt #"github.com/xulang-org/xum/cli/fmt"
+platform #"github.com/xu-language/xum/core/platform"
+media #"github.com/xu-language/xum/core/media"
+detect #"github.com/xu-language/xum/format/detect"
+subtitle #"github.com/xu-language/xum/format/subtitle"
+hw #"github.com/xu-language/xum/codec/hw"
+metrics #"github.com/xu-language/xum/metrics"
+loudness #"github.com/xu-language/xum/dsp/loudness"
+visual #"github.com/xu-language/xum/preview/visual"
+vision #"github.com/xu-language/xum/graph/vision"
+cfmt #"github.com/xu-language/xum/cli/fmt"
 
 // Multimodal Layered Media Reader (`run_watch`) & Cross-Modal Timeline Search (`run_find`).
 

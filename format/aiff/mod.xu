@@ -1,11 +1,11 @@
-@"github.com/xulang-org/xum/format/aiff"
+@"github.com/xu-language/xum/format/aiff"
 
 #errors
 #math
 #os
 #os/mmap
 #strconv
-wav #"github.com/xulang-org/xum/format/wav"
+wav #"github.com/xu-language/xum/format/wav"
 
 // 100% Pure-Xu IFF/AIFF & AIFF-C Audio Reader & Writer.
 

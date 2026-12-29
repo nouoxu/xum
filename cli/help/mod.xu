@@ -1,14 +1,14 @@
-@"github.com/xulang-org/xum/cli/help"
+@"github.com/xu-language/xum/cli/help"
 
 #io
 #strconv
-rational #"github.com/xulang-org/xum/core/rational"
-color #"github.com/xulang-org/xum/core/color"
-media #"github.com/xulang-org/xum/core/media"
-slate #"github.com/xulang-org/xum/graph/slate"
-fps #"github.com/xulang-org/xum/graph/fps"
-master #"github.com/xulang-org/xum/dsp/master"
-cfmt #"github.com/xulang-org/xum/cli/fmt"
+rational #"github.com/xu-language/xum/core/rational"
+color #"github.com/xu-language/xum/core/color"
+media #"github.com/xu-language/xum/core/media"
+slate #"github.com/xu-language/xum/graph/slate"
+fps #"github.com/xu-language/xum/graph/fps"
+master #"github.com/xu-language/xum/dsp/master"
+cfmt #"github.com/xu-language/xum/cli/fmt"
 
 pub 
 fn print_probe_json(info &media.ContainerInfo, show_boxes bool, pkt_limit int) {
@@ -497,7 +497,7 @@ fn print_usage(version string) {
     println("  version / help  Print version/hardware info or command-specific help")
     println("")
     println("Run `xum help <command>` or `xum <command> --help` for flags and examples.")
-    println("Full documentation: https://github.com/xulang-org/xum/blob/main/docs/CLI.md")
+    println("Full documentation: https://github.com/xu-language/xum/blob/main/docs/CLI.md")
 }
 
 fn command_help_line(cmd string) string {

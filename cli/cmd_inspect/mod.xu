@@ -1,18 +1,18 @@
-@"github.com/xulang-org/xum/cli/cmd_inspect"
+@"github.com/xu-language/xum/cli/cmd_inspect"
 
 #errors
 #flag
 #strconv
 #strings
-detect #"github.com/xulang-org/xum/format/detect"
-highlights #"github.com/xulang-org/xum/format/highlights"
-inspect #"github.com/xulang-org/xum/format/inspect"
-hash #"github.com/xulang-org/xum/format/hash"
-streamcheck #"github.com/xulang-org/xum/protocol/streamcheck"
-metrics #"github.com/xulang-org/xum/metrics"
-visual #"github.com/xulang-org/xum/preview/visual"
-cfmt #"github.com/xulang-org/xum/cli/fmt"
-chelp #"github.com/xulang-org/xum/cli/help"
+detect #"github.com/xu-language/xum/format/detect"
+highlights #"github.com/xu-language/xum/format/highlights"
+inspect #"github.com/xu-language/xum/format/inspect"
+hash #"github.com/xu-language/xum/format/hash"
+streamcheck #"github.com/xu-language/xum/protocol/streamcheck"
+metrics #"github.com/xu-language/xum/metrics"
+visual #"github.com/xu-language/xum/preview/visual"
+cfmt #"github.com/xu-language/xum/cli/fmt"
+chelp #"github.com/xu-language/xum/cli/help"
 
 pub fn cmd_quality(args &[]string) int {
     $fs := flag.new_set("quality")

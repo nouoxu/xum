@@ -1,8 +1,8 @@
-@"github.com/xulang-org/xum/codec/hw"
+@"github.com/xu-language/xum/codec/hw"
 
 #gpu
 #gpu/video
-platform #"github.com/xulang-org/xum/core/platform"
+platform #"github.com/xu-language/xum/core/platform"
 
 // Cross-Platform GPU Compute & Hardware Media Backend Registry.
 // Abstracts macOS (Apple Metal + VideoToolbox IOSurface), Linux/Windows/macOS

@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/graph/reverse"
+@"github.com/xu-language/xum/graph/reverse"
 
 #errors
 #ffi
@@ -6,14 +6,14 @@
 #os/mmap
 #strconv
 #strings
-rational #"github.com/xulang-org/xum/core/rational"
-color #"github.com/xulang-org/xum/core/color"
-media #"github.com/xulang-org/xum/core/media"
-detect #"github.com/xulang-org/xum/format/detect"
-mp4 #"github.com/xulang-org/xum/format/mp4"
-hw #"github.com/xulang-org/xum/codec/hw"
-loudness #"github.com/xulang-org/xum/dsp/loudness"
-audio_enc #"github.com/xulang-org/xum/dsp/audio_enc"
+rational #"github.com/xu-language/xum/core/rational"
+color #"github.com/xu-language/xum/core/color"
+media #"github.com/xu-language/xum/core/media"
+detect #"github.com/xu-language/xum/format/detect"
+mp4 #"github.com/xu-language/xum/format/mp4"
+hw #"github.com/xu-language/xum/codec/hw"
+loudness #"github.com/xu-language/xum/dsp/loudness"
+audio_enc #"github.com/xu-language/xum/dsp/audio_enc"
 
 // O(1-GOP) Constant-Memory Hardware Video Reverse & Boomerang Engine (`xum reverse`).
 // Unlike FFmpeg's `-vf reverse` (which buffers EVERY uncompressed frame of the entire video in RAM!),

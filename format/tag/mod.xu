@@ -1,22 +1,22 @@
-@"github.com/xulang-org/xum/format/tag"
+@"github.com/xu-language/xum/format/tag"
 
 #errors
 #os
 #os/mmap
 #strconv
 #strings
-rational #"github.com/xulang-org/xum/core/rational"
-media #"github.com/xulang-org/xum/core/media"
-platform #"github.com/xulang-org/xum/core/platform"
-detect #"github.com/xulang-org/xum/format/detect"
-mp4 #"github.com/xulang-org/xum/format/mp4"
-mkv #"github.com/xulang-org/xum/format/mkv"
-ogg #"github.com/xulang-org/xum/format/ogg"
-wav #"github.com/xulang-org/xum/format/wav"
-subtitle #"github.com/xulang-org/xum/format/subtitle"
-loudness #"github.com/xulang-org/xum/dsp/loudness"
-audio_enc #"github.com/xulang-org/xum/dsp/audio_enc"
-metrics #"github.com/xulang-org/xum/metrics"
+rational #"github.com/xu-language/xum/core/rational"
+media #"github.com/xu-language/xum/core/media"
+platform #"github.com/xu-language/xum/core/platform"
+detect #"github.com/xu-language/xum/format/detect"
+mp4 #"github.com/xu-language/xum/format/mp4"
+mkv #"github.com/xu-language/xum/format/mkv"
+ogg #"github.com/xu-language/xum/format/ogg"
+wav #"github.com/xu-language/xum/format/wav"
+subtitle #"github.com/xu-language/xum/format/subtitle"
+loudness #"github.com/xu-language/xum/dsp/loudness"
+audio_enc #"github.com/xu-language/xum/dsp/audio_enc"
+metrics #"github.com/xu-language/xum/metrics"
 
 // Zero-Copy MP4 Metadata, Cover Art (`covr`), Chapter (`chpl` + `--auto-chapters`),
 // 3GPP Timed-Text Soft Subtitles (`tx3g`), and Instant Asset Extractor (`xum tag` & `xum extract`).

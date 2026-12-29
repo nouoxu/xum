@@ -4,7 +4,7 @@
 
 `xum` is a memory-safe, zero-GC, AOT-compiled cross-platform multimedia & AI engine (`v0.3.4`, built with [Xu](https://xulang.org) `v0.18.4`) shipping native binaries and dynamic bridges for **macOS** (`arm64` / `x64`), **Linux** (`x64` / `arm64`), and **Windows** (`x64`).
 
-[CLI Guide](docs/CLI.md) · [FFmpeg Benchmarks](bench/reports/ffmpeg_comparison.md) · [Releases](https://github.com/xulang-org/xum/releases) · [Contributing](CONTRIBUTING.md)
+[CLI Guide](docs/CLI.md) · [FFmpeg Benchmarks](bench/reports/ffmpeg_comparison.md) · [Releases](https://github.com/xu-language/xum/releases) · [Contributing](CONTRIBUTING.md)
 
 ## Highlights
 
@@ -21,16 +21,16 @@
 ### macOS & Linux
 
 ```sh
-curl -fsSL https://github.com/xulang-org/xum/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/xu-language/xum/releases/latest/download/install.sh | sh
 ```
 
 ### Windows (`x64`, PowerShell)
 
 ```powershell
-irm https://github.com/xulang-org/xum/releases/latest/download/install.ps1 | iex
+irm https://github.com/xu-language/xum/releases/latest/download/install.ps1 | iex
 ```
 
-Or download `xum-v0.3.4-windows-x64.zip` from [GitHub Releases](https://github.com/xulang-org/xum/releases), keep `xum.exe` alongside `native/`, and add the folder to `PATH`.
+Or download `xum-v0.3.4-windows-x64.zip` from [GitHub Releases](https://github.com/xu-language/xum/releases), keep `xum.exe` alongside `native/`, and add the folder to `PATH`.
 
 ### Platform Support
 

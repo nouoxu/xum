@@ -9,31 +9,31 @@
 ### macOS 与 Linux（一键安装脚本）
 
 ```sh
-curl -fsSL https://github.com/xulang-org/xum/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/xu-language/xum/releases/latest/download/install.sh | sh
 ```
 
 安装指定版本或自定义安装目录：
 
 ```sh
-curl -fsSL https://github.com/xulang-org/xum/releases/download/v0.3.4/install.sh | \
+curl -fsSL https://github.com/xu-language/xum/releases/download/v0.3.4/install.sh | \
   XUM_VERSION=v0.3.4 XUM_BIN_DIR="$HOME/.local/bin" sh
 ```
 
 ### Windows（`x64`，PowerShell 一键安装）
 
 ```powershell
-irm https://github.com/xulang-org/xum/releases/latest/download/install.ps1 | iex
+irm https://github.com/xu-language/xum/releases/latest/download/install.ps1 | iex
 ```
 
 或安装指定版本：
 
 ```powershell
-$env:XUM_VERSION='v0.3.4'; irm https://github.com/xulang-org/xum/releases/download/v0.3.4/install.ps1 | iex
+$env:XUM_VERSION='v0.3.4'; irm https://github.com/xu-language/xum/releases/download/v0.3.4/install.ps1 | iex
 ```
 
 或手动安装：
 
-1. 从 [GitHub Releases](https://github.com/xulang-org/xum/releases) 下载 `xum-v0.3.4-windows-x64.zip`。
+1. 从 [GitHub Releases](https://github.com/xu-language/xum/releases) 下载 `xum-v0.3.4-windows-x64.zip`。
 2. 解压压缩包，保持 `xum.exe` 与 `native\` 目录处于同一目录。
 3. 将解压后的目录加入系统 `PATH`，然后运行 `xum.exe --version`。
 

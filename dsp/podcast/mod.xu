@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/dsp/podcast"
+@"github.com/xu-language/xum/dsp/podcast"
 
 #errors
 #math
@@ -6,11 +6,11 @@
 #os/mmap
 #strconv
 #strings
-media #"github.com/xulang-org/xum/core/media"
-mp4 #"github.com/xulang-org/xum/format/mp4"
-wav #"github.com/xulang-org/xum/format/wav"
-loudness #"github.com/xulang-org/xum/dsp/loudness"
-audio_enc #"github.com/xulang-org/xum/dsp/audio_enc"
+media #"github.com/xu-language/xum/core/media"
+mp4 #"github.com/xu-language/xum/format/mp4"
+wav #"github.com/xu-language/xum/format/wav"
+loudness #"github.com/xu-language/xum/dsp/loudness"
+audio_enc #"github.com/xu-language/xum/dsp/audio_enc"
 
 // 100% Pure-Xu Multi-Speaker Broadcast Podcast Auto-Mixer & Dugan Cross-Gate (`xum podcast`):
 //   Combines 1..4 speaker recordings (host + guests) + optional looping auto-ducked BGM:

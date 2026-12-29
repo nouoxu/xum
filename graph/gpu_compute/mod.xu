@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/graph/gpu_compute"
+@"github.com/xu-language/xum/graph/gpu_compute"
 
 #encoding/binary
 #errors
@@ -8,16 +8,16 @@
 #os/mmap
 #strconv
 #strings
-color #"github.com/xulang-org/xum/core/color"
-media #"github.com/xulang-org/xum/core/media"
-platform #"github.com/xulang-org/xum/core/platform"
-rational #"github.com/xulang-org/xum/core/rational"
-detect #"github.com/xulang-org/xum/format/detect"
-mp4 #"github.com/xulang-org/xum/format/mp4"
-hw #"github.com/xulang-org/xum/codec/hw"
-codegen #"github.com/xulang-org/xum/gpu_filter/codegen"
-lut #"github.com/xulang-org/xum/gpu_filter/lut"
-ir #"github.com/xulang-org/xum/graph/ir"
+color #"github.com/xu-language/xum/core/color"
+media #"github.com/xu-language/xum/core/media"
+platform #"github.com/xu-language/xum/core/platform"
+rational #"github.com/xu-language/xum/core/rational"
+detect #"github.com/xu-language/xum/format/detect"
+mp4 #"github.com/xu-language/xum/format/mp4"
+hw #"github.com/xu-language/xum/codec/hw"
+codegen #"github.com/xu-language/xum/gpu_filter/codegen"
+lut #"github.com/xu-language/xum/gpu_filter/lut"
+ir #"github.com/xu-language/xum/graph/ir"
 #gpu
 #gpu/layout
 #gpu/video

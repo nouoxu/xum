@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/graph/ir"
+@"github.com/xu-language/xum/graph/ir"
 
 // Declarative MediaGraph IR for xum's GPU-First Zero-Copy Graph Compiler.
 

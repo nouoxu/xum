@@ -1,6 +1,6 @@
 # 参与 XUM 开发
 
-本仓库向所有外部社区用户开放 Pull Requests，遵守 [XU GitHub 仓库管理规范](https://github.com/xulang-org/xulang-org/blob/main/.github/REPOSITORY_RULES.md) 与 [XU 代码规范](https://github.com/xulang-org/xu/blob/main/.github/XU_CODING_STANDARDS.md)。
+本仓库向所有外部社区用户开放 Pull Requests，遵守 [XU GitHub 仓库管理规范](https://github.com/xu-language/website/blob/main/.github/REPOSITORY_RULES.md) 与 [XU 代码规范](https://github.com/xu-language/xu/blob/main/.github/XU_CODING_STANDARDS.md)。
 
 日常开发与修复请先 Fork 本仓库，从 `dev` 建立任务分支并通过 PR 合回 `dev`；正式发布或独立维护变更按规范合入 `main`。
 

@@ -1,12 +1,12 @@
-@"github.com/xulang-org/xum/format/mkv"
+@"github.com/xu-language/xum/format/mkv"
 
 #errors
 #os/mmap
 #strconv
 #strings
-rational #"github.com/xulang-org/xum/core/rational"
-media #"github.com/xulang-org/xum/core/media"
-bitstream #"github.com/xulang-org/xum/format/bitstream"
+rational #"github.com/xu-language/xum/core/rational"
+media #"github.com/xu-language/xum/core/media"
+bitstream #"github.com/xu-language/xum/format/bitstream"
 
 // 100% Pure Xu, memory-safe, zero-copy EBML / Matroska / WebM demuxer.
 // Reads VINT IDs, sizes, tracks, color/HDR metadata, and Cluster blocks

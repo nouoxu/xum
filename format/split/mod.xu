@@ -1,14 +1,14 @@
-@"github.com/xulang-org/xum/format/split"
+@"github.com/xu-language/xum/format/split"
 
 #errors
 #os
 #os/mmap
 #strconv
 #strings
-media #"github.com/xulang-org/xum/core/media"
-detect #"github.com/xulang-org/xum/format/detect"
-mp4 #"github.com/xulang-org/xum/format/mp4"
-metrics #"github.com/xulang-org/xum/metrics"
+media #"github.com/xu-language/xum/core/media"
+detect #"github.com/xu-language/xum/format/detect"
+mp4 #"github.com/xu-language/xum/format/mp4"
+metrics #"github.com/xu-language/xum/metrics"
 
 // Zero-Copy Smart Auto-Splitter (`xum split`):
 //   Splits any MP4/MOV/MKV/TS video into standalone playable Faststart MP4 clips with ZERO

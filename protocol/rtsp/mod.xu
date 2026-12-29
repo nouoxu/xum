@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/protocol/rtsp"
+@"github.com/xu-language/xum/protocol/rtsp"
 
 #encoding/base64
 #errors
@@ -9,13 +9,13 @@
 #strings
 #sync/pool
 #time
-rational #"github.com/xulang-org/xum/core/rational"
-color #"github.com/xulang-org/xum/core/color"
-media #"github.com/xulang-org/xum/core/media"
-bitstream #"github.com/xulang-org/xum/format/bitstream"
-mp4 #"github.com/xulang-org/xum/format/mp4"
-live #"github.com/xulang-org/xum/protocol/live"
-platform #"github.com/xulang-org/xum/core/platform"
+rational #"github.com/xu-language/xum/core/rational"
+color #"github.com/xu-language/xum/core/color"
+media #"github.com/xu-language/xum/core/media"
+bitstream #"github.com/xu-language/xum/format/bitstream"
+mp4 #"github.com/xu-language/xum/format/mp4"
+live #"github.com/xu-language/xum/protocol/live"
+platform #"github.com/xu-language/xum/core/platform"
 
 // 100% Pure-Xu RTSP 1.0 Pull Client (RTP/AVP/TCP Interleaved `$` Framing):
 //   - SDP parser (`parse_rtsp_sdp`) for H.264 (RFC 6184) & AAC-hbr (RFC 3640)

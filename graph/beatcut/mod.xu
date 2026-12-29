@@ -1,13 +1,13 @@
-@"github.com/xulang-org/xum/graph/beatcut"
+@"github.com/xu-language/xum/graph/beatcut"
 
 #errors
 #os
 #strconv
 #strings
-detect #"github.com/xulang-org/xum/format/detect"
-mux #"github.com/xulang-org/xum/format/mux"
-beats #"github.com/xulang-org/xum/dsp/beats"
-timeline #"github.com/xulang-org/xum/graph/timeline"
+detect #"github.com/xu-language/xum/format/detect"
+mux #"github.com/xu-language/xum/format/mux"
+beats #"github.com/xu-language/xum/dsp/beats"
+timeline #"github.com/xu-language/xum/graph/timeline"
 
 // Beat-Synced Music Video Auto-Editor (`xum beatcut`):
 //   1. Runs Pure-Xu BPM & beat grid detection (`xum beats`) on `--music <audio>`

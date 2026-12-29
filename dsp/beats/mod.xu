@@ -1,11 +1,11 @@
-@"github.com/xulang-org/xum/dsp/beats"
+@"github.com/xu-language/xum/dsp/beats"
 
 #errors
 #math
 #os
 #strconv
 #strings
-loudness #"github.com/xulang-org/xum/dsp/loudness"
+loudness #"github.com/xu-language/xum/dsp/loudness"
 
 // 100% Pure-Xu Audio BPM / Tempo & Beat Grid Detector (`xum beats`):
 //   - Multi-band percussive onset strength envelope (10ms hop, sub/kick <220Hz + mid + hi-hat)

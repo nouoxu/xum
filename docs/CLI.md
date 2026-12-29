@@ -9,31 +9,31 @@
 ### macOS & Linux (One-Line Installer)
 
 ```sh
-curl -fsSL https://github.com/xulang-org/xum/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/xu-language/xum/releases/latest/download/install.sh | sh
 ```
 
 Install a specific version or custom directory:
 
 ```sh
-curl -fsSL https://github.com/xulang-org/xum/releases/download/v0.3.4/install.sh | \
+curl -fsSL https://github.com/xu-language/xum/releases/download/v0.3.4/install.sh | \
   XUM_VERSION=v0.3.4 XUM_BIN_DIR="$HOME/.local/bin" sh
 ```
 
 ### Windows (`x64`, PowerShell One-Line Installer)
 
 ```powershell
-irm https://github.com/xulang-org/xum/releases/latest/download/install.ps1 | iex
+irm https://github.com/xu-language/xum/releases/latest/download/install.ps1 | iex
 ```
 
 Or install a specific version:
 
 ```powershell
-$env:XUM_VERSION='v0.3.4'; irm https://github.com/xulang-org/xum/releases/download/v0.3.4/install.ps1 | iex
+$env:XUM_VERSION='v0.3.4'; irm https://github.com/xu-language/xum/releases/download/v0.3.4/install.ps1 | iex
 ```
 
 Or manually:
 
-1. Download `xum-v0.3.4-windows-x64.zip` from [GitHub Releases](https://github.com/xulang-org/xum/releases).
+1. Download `xum-v0.3.4-windows-x64.zip` from [GitHub Releases](https://github.com/xu-language/xum/releases).
 2. Extract the archive keeping `xum.exe` and the `native\` directory together.
 3. Add the extracted directory to your `PATH`, then run `xum.exe --version`.
 

@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/format/trim"
+@"github.com/xu-language/xum/format/trim"
 
 #errors
 #ffi
@@ -7,17 +7,17 @@
 #os/mmap
 #strconv
 #strings
-rational #"github.com/xulang-org/xum/core/rational"
-color #"github.com/xulang-org/xum/core/color"
-media #"github.com/xulang-org/xum/core/media"
-platform #"github.com/xulang-org/xum/core/platform"
-detect #"github.com/xulang-org/xum/format/detect"
-mp4 #"github.com/xulang-org/xum/format/mp4"
-ir #"github.com/xulang-org/xum/graph/ir"
-compiler #"github.com/xulang-org/xum/graph/compiler"
-hw #"github.com/xulang-org/xum/codec/hw"
-loudness #"github.com/xulang-org/xum/dsp/loudness"
-audio_enc #"github.com/xulang-org/xum/dsp/audio_enc"
+rational #"github.com/xu-language/xum/core/rational"
+color #"github.com/xu-language/xum/core/color"
+media #"github.com/xu-language/xum/core/media"
+platform #"github.com/xu-language/xum/core/platform"
+detect #"github.com/xu-language/xum/format/detect"
+mp4 #"github.com/xu-language/xum/format/mp4"
+ir #"github.com/xu-language/xum/graph/ir"
+compiler #"github.com/xu-language/xum/graph/compiler"
+hw #"github.com/xu-language/xum/codec/hw"
+loudness #"github.com/xu-language/xum/dsp/loudness"
+audio_enc #"github.com/xu-language/xum/dsp/audio_enc"
 
 // Smart Silence Auto-Jumpcut & Precision Trimmer (`xum trim`):
 //   Mode 1 (Default): Zero-Copy Keyframe-Snapped Auto-Jumpcut (milliseconds, 0 re-encoding!)

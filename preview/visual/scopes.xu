@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/preview/visual"
+@"github.com/xu-language/xum/preview/visual"
 
 #errors
 #ffi
@@ -9,9 +9,9 @@ imgcol #image/color
 #os
 #os/mmap
 #strconv
-media #"github.com/xulang-org/xum/core/media"
-detect #"github.com/xulang-org/xum/format/detect"
-hw #"github.com/xulang-org/xum/codec/hw"
+media #"github.com/xu-language/xum/core/media"
+detect #"github.com/xu-language/xum/format/detect"
+hw #"github.com/xu-language/xum/codec/hw"
 
 // Broadcast Colorist Scopes Dashboard (`xum scopes`):
 //   Hardware-decodes target video frame via VideoToolbox RGBA and renders a 3-panel

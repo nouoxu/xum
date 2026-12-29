@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/graph/scheduler"
+@"github.com/xu-language/xum/graph/scheduler"
 
 #errors
 #ffi
@@ -6,18 +6,18 @@
 #os/mmap
 #strconv
 #strings
-color #"github.com/xulang-org/xum/core/color"
-media #"github.com/xulang-org/xum/core/media"
-platform #"github.com/xulang-org/xum/core/platform"
-detect #"github.com/xulang-org/xum/format/detect"
-mp4 #"github.com/xulang-org/xum/format/mp4"
-mkv #"github.com/xulang-org/xum/format/mkv"
-cmaf #"github.com/xulang-org/xum/format/cmaf"
-hls #"github.com/xulang-org/xum/protocol/hls"
-ir #"github.com/xulang-org/xum/graph/ir"
-backend #"github.com/xulang-org/xum/graph/backend"
-compiler #"github.com/xulang-org/xum/graph/compiler"
-hw #"github.com/xulang-org/xum/codec/hw"
+color #"github.com/xu-language/xum/core/color"
+media #"github.com/xu-language/xum/core/media"
+platform #"github.com/xu-language/xum/core/platform"
+detect #"github.com/xu-language/xum/format/detect"
+mp4 #"github.com/xu-language/xum/format/mp4"
+mkv #"github.com/xu-language/xum/format/mkv"
+cmaf #"github.com/xu-language/xum/format/cmaf"
+hls #"github.com/xu-language/xum/protocol/hls"
+ir #"github.com/xu-language/xum/graph/ir"
+backend #"github.com/xu-language/xum/graph/backend"
+compiler #"github.com/xu-language/xum/graph/compiler"
+hw #"github.com/xu-language/xum/codec/hw"
 
 // Single-Decode Multi-Rendition ABR GPU Fan-Out + Pure-Xu CMAF/HLS Packager (Track 3).
 // Decodes the master source ONCE on VideoToolbox ASIC, dispatches all N fused Metal compute

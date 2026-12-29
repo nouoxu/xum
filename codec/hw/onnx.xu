@@ -1,16 +1,16 @@
-@"github.com/xulang-org/xum/codec/hw"
+@"github.com/xu-language/xum/codec/hw"
 
 #errors
 #ffi
 #ffi/dl
 #strconv
-platform #"github.com/xulang-org/xum/core/platform"
+platform #"github.com/xu-language/xum/core/platform"
 
 // Cross-Platform ONNX Runtime Dynamic AI Bridge FFI front-end
 // (`libxum_onnx_bridge.dylib` / `libxum_onnx_bridge.so` / `xum_onnx_bridge.dll`).
 // Dynamically loads ONNX Runtime on macOS, Linux, and Windows with zero hard-linked deps.
 
-const KEY_XUM_ONNX = "github.com/xulang-org/xum/codec/hw/onnx"
+const KEY_XUM_ONNX = "github.com/xu-language/xum/codec/hw/onnx"
 const ONNX_OFF_LIB = 0
 const ONNX_OFF_LOADED = 8
 const ONNX_OFF_SYMS = 16

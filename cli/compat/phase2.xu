@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/cli/compat"
+@"github.com/xu-language/xum/cli/compat"
 
 #errors
 #ffi
@@ -6,18 +6,18 @@
 #os/mmap
 #strconv
 #strings
-platform #"github.com/xulang-org/xum/core/platform"
-rational #"github.com/xulang-org/xum/core/rational"
-color #"github.com/xulang-org/xum/core/color"
-media #"github.com/xulang-org/xum/core/media"
-detect #"github.com/xulang-org/xum/format/detect"
-mp4 #"github.com/xulang-org/xum/format/mp4"
-mkv #"github.com/xulang-org/xum/format/mkv"
-hw #"github.com/xulang-org/xum/codec/hw"
-overlay #"github.com/xulang-org/xum/gpu_filter/overlay"
-loudness #"github.com/xulang-org/xum/dsp/loudness"
-audio_enc #"github.com/xulang-org/xum/dsp/audio_enc"
-cfmt #"github.com/xulang-org/xum/cli/fmt"
+platform #"github.com/xu-language/xum/core/platform"
+rational #"github.com/xu-language/xum/core/rational"
+color #"github.com/xu-language/xum/core/color"
+media #"github.com/xu-language/xum/core/media"
+detect #"github.com/xu-language/xum/format/detect"
+mp4 #"github.com/xu-language/xum/format/mp4"
+mkv #"github.com/xu-language/xum/format/mkv"
+hw #"github.com/xu-language/xum/codec/hw"
+overlay #"github.com/xu-language/xum/gpu_filter/overlay"
+loudness #"github.com/xu-language/xum/dsp/loudness"
+audio_enc #"github.com/xu-language/xum/dsp/audio_enc"
+cfmt #"github.com/xu-language/xum/cli/fmt"
 
 // Phase 2 FFmpeg Compat Engines:
 //   - Printf image sequence expansion (`img_%04d.png` / `-start_number`)

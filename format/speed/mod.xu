@@ -1,17 +1,17 @@
-@"github.com/xulang-org/xum/format/speed"
+@"github.com/xu-language/xum/format/speed"
 
 #errors
 #os
 #os/mmap
 #strconv
 #strings
-media #"github.com/xulang-org/xum/core/media"
-detect #"github.com/xulang-org/xum/format/detect"
-mp4 #"github.com/xulang-org/xum/format/mp4"
-wav #"github.com/xulang-org/xum/format/wav"
-loudness #"github.com/xulang-org/xum/dsp/loudness"
-timestretch #"github.com/xulang-org/xum/dsp/timestretch"
-audio_enc #"github.com/xulang-org/xum/dsp/audio_enc"
+media #"github.com/xu-language/xum/core/media"
+detect #"github.com/xu-language/xum/format/detect"
+mp4 #"github.com/xu-language/xum/format/mp4"
+wav #"github.com/xu-language/xum/format/wav"
+loudness #"github.com/xu-language/xum/dsp/loudness"
+timestretch #"github.com/xu-language/xum/dsp/timestretch"
+audio_enc #"github.com/xu-language/xum/dsp/audio_enc"
 
 // Zero-Copy Video Speed Ramping + 100% Pure-Xu WSOLA Pitch-Preserving Audio Time-Stretch (`xum speed`):
 //   Rescales video presentation/decode timeline zero-copy (NO video re-encoding!) while running

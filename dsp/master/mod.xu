@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/dsp/master"
+@"github.com/xu-language/xum/dsp/master"
 
 #errors
 #ffi
@@ -7,13 +7,13 @@
 #os/mmap
 #strconv
 #strings
-media #"github.com/xulang-org/xum/core/media"
-platform #"github.com/xulang-org/xum/core/platform"
-detect #"github.com/xulang-org/xum/format/detect"
-mp4 #"github.com/xulang-org/xum/format/mp4"
-wav #"github.com/xulang-org/xum/format/wav"
-loudness #"github.com/xulang-org/xum/dsp/loudness"
-audio_enc #"github.com/xulang-org/xum/dsp/audio_enc"
+media #"github.com/xu-language/xum/core/media"
+platform #"github.com/xu-language/xum/core/platform"
+detect #"github.com/xu-language/xum/format/detect"
+mp4 #"github.com/xu-language/xum/format/mp4"
+wav #"github.com/xu-language/xum/format/wav"
+loudness #"github.com/xu-language/xum/dsp/loudness"
+audio_enc #"github.com/xu-language/xum/dsp/audio_enc"
 
 // 100% Pure-Xu Pro Audio Mastering Engine (`xum master`):
 //   - Subsonic DC-blocking 2nd-order Butterworth HPF

@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/protocol/relay"
+@"github.com/xu-language/xum/protocol/relay"
 
 #errors
 #os
@@ -6,12 +6,12 @@
 #strings
 #sync/pool
 #time
-live #"github.com/xulang-org/xum/protocol/live"
-rtmp #"github.com/xulang-org/xum/protocol/rtmp"
-httpflv #"github.com/xulang-org/xum/protocol/httpflv"
-srt #"github.com/xulang-org/xum/protocol/srt"
-rtsp #"github.com/xulang-org/xum/protocol/rtsp"
-udp #"github.com/xulang-org/xum/protocol/udp"
+live #"github.com/xu-language/xum/protocol/live"
+rtmp #"github.com/xu-language/xum/protocol/rtmp"
+httpflv #"github.com/xu-language/xum/protocol/httpflv"
+srt #"github.com/xu-language/xum/protocol/srt"
+rtsp #"github.com/xu-language/xum/protocol/rtsp"
+udp #"github.com/xu-language/xum/protocol/udp"
 
 pub const SINK_RTMP = 1
 pub const SINK_FMP4 = 2

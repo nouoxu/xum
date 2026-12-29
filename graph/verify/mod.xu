@@ -1,21 +1,21 @@
-@"github.com/xulang-org/xum/graph/verify"
+@"github.com/xu-language/xum/graph/verify"
 
 #errors
 #math
 #os
 #strconv
 #strings
-media #"github.com/xulang-org/xum/core/media"
-detect #"github.com/xulang-org/xum/format/detect"
-metrics #"github.com/xulang-org/xum/metrics"
-loudness #"github.com/xulang-org/xum/dsp/loudness"
-vision #"github.com/xulang-org/xum/graph/vision"
-ir #"github.com/xulang-org/xum/graph/ir"
-scheduler #"github.com/xulang-org/xum/graph/scheduler"
-hw #"github.com/xulang-org/xum/codec/hw"
-fix #"github.com/xulang-org/xum/format/fix"
-trim #"github.com/xulang-org/xum/format/trim"
-master #"github.com/xulang-org/xum/dsp/master"
+media #"github.com/xu-language/xum/core/media"
+detect #"github.com/xu-language/xum/format/detect"
+metrics #"github.com/xu-language/xum/metrics"
+loudness #"github.com/xu-language/xum/dsp/loudness"
+vision #"github.com/xu-language/xum/graph/vision"
+ir #"github.com/xu-language/xum/graph/ir"
+scheduler #"github.com/xu-language/xum/graph/scheduler"
+hw #"github.com/xu-language/xum/codec/hw"
+fix #"github.com/xu-language/xum/format/fix"
+trim #"github.com/xu-language/xum/format/trim"
+master #"github.com/xu-language/xum/dsp/master"
 
 // AI Agent Self-Verification & Closed-Loop Edit QA Engine (`xum verify-edit`):
 //   Inspects edited media outputs against explicit structural, temporal, aspect-ratio,

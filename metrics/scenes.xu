@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/metrics"
+@"github.com/xu-language/xum/metrics"
 
 #bytes/span
 #errors
@@ -11,10 +11,10 @@
 #simd
 #strconv
 #sync/pool
-media #"github.com/xulang-org/xum/core/media"
-platform #"github.com/xulang-org/xum/core/platform"
-detect #"github.com/xulang-org/xum/format/detect"
-hw #"github.com/xulang-org/xum/codec/hw"
+media #"github.com/xu-language/xum/core/media"
+platform #"github.com/xu-language/xum/core/platform"
+detect #"github.com/xu-language/xum/format/detect"
+hw #"github.com/xu-language/xum/codec/hw"
 
 // M:N Multi-Core Hardware-Decoded Scene Cut Detector (`xum scenes`).
 // Splits video on IDR keyframe boundaries across up to 4 concurrent Apple VideoToolbox

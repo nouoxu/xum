@@ -1,10 +1,10 @@
-@"github.com/xulang-org/xum/metrics"
+@"github.com/xu-language/xum/metrics"
 
 #errors
 #strconv
-media #"github.com/xulang-org/xum/core/media"
-detect #"github.com/xulang-org/xum/format/detect"
-loudness #"github.com/xulang-org/xum/dsp/loudness"
+media #"github.com/xu-language/xum/core/media"
+detect #"github.com/xu-language/xum/format/detect"
+loudness #"github.com/xu-language/xum/dsp/loudness"
 
 // Automated Broadcast Quality Control Engine (`xum qc`).
 // Aggregates container compliance, faststart layout, HDR/CICP color metadata,

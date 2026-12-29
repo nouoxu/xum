@@ -1,14 +1,14 @@
-@"github.com/xulang-org/xum/dsp/audio_enc"
+@"github.com/xu-language/xum/dsp/audio_enc"
 
 #errors
 #ffi
 #os
 #strconv
 #strings
-rational #"github.com/xulang-org/xum/core/rational"
-media #"github.com/xulang-org/xum/core/media"
-audio #"github.com/xulang-org/xum/codec/audio"
-loudness #"github.com/xulang-org/xum/dsp/loudness"
+rational #"github.com/xu-language/xum/core/rational"
+media #"github.com/xu-language/xum/core/media"
+audio #"github.com/xu-language/xum/codec/audio"
+loudness #"github.com/xu-language/xum/dsp/loudness"
 
 // Audio Transcode & Broadcast Loudness Normalization Pipeline:
 //   Decode (AudioToolbox AAC / dlopen Opus / Pure-Xu WAV) -> 48kHz Float32 PCM

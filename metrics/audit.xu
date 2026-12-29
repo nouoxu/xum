@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/metrics"
+@"github.com/xu-language/xum/metrics"
 
 #errors
 #io
@@ -6,9 +6,9 @@
 #strconv
 #strings
 #sync/pool
-media #"github.com/xulang-org/xum/core/media"
-platform #"github.com/xulang-org/xum/core/platform"
-detect #"github.com/xulang-org/xum/format/detect"
+media #"github.com/xu-language/xum/core/media"
+platform #"github.com/xu-language/xum/core/platform"
+detect #"github.com/xu-language/xum/format/detect"
 
 // M:N Parallel Media Library Deep Auditor & Studio HTML Dashboard (`xum audit`):
 //   Scans a media directory across native M:N CPU workers via zero-copy `#os/mmap`,

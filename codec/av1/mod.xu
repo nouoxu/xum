@@ -1,12 +1,12 @@
-@"github.com/xulang-org/xum/codec/av1"
+@"github.com/xu-language/xum/codec/av1"
 
 #ffi
-platform #"github.com/xulang-org/xum/core/platform"
+platform #"github.com/xu-language/xum/core/platform"
 
 // Dynamic FFI check for xum's optional cross-platform dlopen SVT-AV1 + dav1d plugin bridge
 // (`libxum_av1_plugin.dylib` / `libxum_av1_plugin.so` / `xum_av1_plugin.dll`).
 
-const KEY_XUM_AV1 = "github.com/xulang-org/xum/codec/av1"
+const KEY_XUM_AV1 = "github.com/xu-language/xum/codec/av1"
 const OFF_LOADED = 0
 const OFF_ENC_AVAIL = 8
 const OFF_DEC_AVAIL = 16

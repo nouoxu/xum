@@ -1,13 +1,13 @@
-@"github.com/xulang-org/xum/graph/banner"
+@"github.com/xu-language/xum/graph/banner"
 
 #errors
 #strconv
 #strings
-media #"github.com/xulang-org/xum/core/media"
-detect #"github.com/xulang-org/xum/format/detect"
-ir #"github.com/xulang-org/xum/graph/ir"
-scheduler #"github.com/xulang-org/xum/graph/scheduler"
-hw #"github.com/xulang-org/xum/codec/hw"
+media #"github.com/xu-language/xum/core/media"
+detect #"github.com/xu-language/xum/format/detect"
+ir #"github.com/xu-language/xum/graph/ir"
+scheduler #"github.com/xu-language/xum/graph/scheduler"
+hw #"github.com/xu-language/xum/codec/hw"
 
 // 100% Zero-Copy Hardware CoreText Vector Broadcast Lower-Third Banner Engine (`xum banner` v2.7):
 //   - Renders frosted-glass lower-third speaker nameplates with full UTF-8 / CJK (Chinese/Japanese/Korean)

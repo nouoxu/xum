@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/graph/scheduler"
+@"github.com/xu-language/xum/graph/scheduler"
 
 #errors
 #ffi
@@ -6,23 +6,23 @@
 #os/mmap
 #strconv
 #strings
-rational #"github.com/xulang-org/xum/core/rational"
-color #"github.com/xulang-org/xum/core/color"
-media #"github.com/xulang-org/xum/core/media"
-platform #"github.com/xulang-org/xum/core/platform"
-detect #"github.com/xulang-org/xum/format/detect"
-mp4 #"github.com/xulang-org/xum/format/mp4"
-mkv #"github.com/xulang-org/xum/format/mkv"
-ir #"github.com/xulang-org/xum/graph/ir"
-backend #"github.com/xulang-org/xum/graph/backend"
-compiler #"github.com/xulang-org/xum/graph/compiler"
-hw #"github.com/xulang-org/xum/codec/hw"
-lut #"github.com/xulang-org/xum/gpu_filter/lut"
-overlay #"github.com/xulang-org/xum/gpu_filter/overlay"
-subtitle #"github.com/xulang-org/xum/format/subtitle"
-loudness #"github.com/xulang-org/xum/dsp/loudness"
-audio_enc #"github.com/xulang-org/xum/dsp/audio_enc"
-portable_video #"github.com/xulang-org/xum/graph/portable_video"
+rational #"github.com/xu-language/xum/core/rational"
+color #"github.com/xu-language/xum/core/color"
+media #"github.com/xu-language/xum/core/media"
+platform #"github.com/xu-language/xum/core/platform"
+detect #"github.com/xu-language/xum/format/detect"
+mp4 #"github.com/xu-language/xum/format/mp4"
+mkv #"github.com/xu-language/xum/format/mkv"
+ir #"github.com/xu-language/xum/graph/ir"
+backend #"github.com/xu-language/xum/graph/backend"
+compiler #"github.com/xu-language/xum/graph/compiler"
+hw #"github.com/xu-language/xum/codec/hw"
+lut #"github.com/xu-language/xum/gpu_filter/lut"
+overlay #"github.com/xu-language/xum/gpu_filter/overlay"
+subtitle #"github.com/xu-language/xum/format/subtitle"
+loudness #"github.com/xu-language/xum/dsp/loudness"
+audio_enc #"github.com/xu-language/xum/dsp/audio_enc"
+portable_video #"github.com/xu-language/xum/graph/portable_video"
 
 // End-to-end Zero-Copy GPU Transcode Executor:
 //   Input #os/mmap -> VideoToolbox HW Decode (IOSurface)

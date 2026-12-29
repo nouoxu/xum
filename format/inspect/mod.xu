@@ -1,11 +1,11 @@
-@"github.com/xulang-org/xum/format/inspect"
+@"github.com/xu-language/xum/format/inspect"
 
 #errors
 #os/mmap
 #strconv
 #strings
-media #"github.com/xulang-org/xum/core/media"
-detect #"github.com/xulang-org/xum/format/detect"
+media #"github.com/xu-language/xum/core/media"
+detect #"github.com/xu-language/xum/format/detect"
 
 // Zero-Copy Deep ISOBMFF Container Atom Tree & Video GOP Inspector (`xum inspect`):
 //   Recursively walks raw MP4/MOV boxes directly over `#os/mmap` in < 2 ms without

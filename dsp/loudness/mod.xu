@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/dsp/loudness"
+@"github.com/xu-language/xum/dsp/loudness"
 
 #bytes/span
 #errors
@@ -8,10 +8,10 @@
 #simd
 #strconv
 #strings
-media #"github.com/xulang-org/xum/core/media"
-detect #"github.com/xulang-org/xum/format/detect"
-wav #"github.com/xulang-org/xum/format/wav"
-audio #"github.com/xulang-org/xum/codec/audio"
+media #"github.com/xu-language/xum/core/media"
+detect #"github.com/xu-language/xum/format/detect"
+wav #"github.com/xu-language/xum/format/wav"
+audio #"github.com/xu-language/xum/codec/audio"
 
 // 100% Pure-Xu Broadcast Audio DSP Engine:
 //   1. ITU-R BS.1770-4 / EBU R128 Integrated Loudness (LUFS), Loudness Range (LRA),

@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/dsp/mixer"
+@"github.com/xu-language/xum/dsp/mixer"
 
 #errors
 #math
@@ -6,13 +6,13 @@
 #os/mmap
 #strconv
 #strings
-media #"github.com/xulang-org/xum/core/media"
-platform #"github.com/xulang-org/xum/core/platform"
-detect #"github.com/xulang-org/xum/format/detect"
-mp4 #"github.com/xulang-org/xum/format/mp4"
-wav #"github.com/xulang-org/xum/format/wav"
-loudness #"github.com/xulang-org/xum/dsp/loudness"
-audio_enc #"github.com/xulang-org/xum/dsp/audio_enc"
+media #"github.com/xu-language/xum/core/media"
+platform #"github.com/xu-language/xum/core/platform"
+detect #"github.com/xu-language/xum/format/detect"
+mp4 #"github.com/xu-language/xum/format/mp4"
+wav #"github.com/xu-language/xum/format/wav"
+loudness #"github.com/xu-language/xum/dsp/loudness"
+audio_enc #"github.com/xu-language/xum/dsp/audio_enc"
 
 // 100% Pure-Xu Broadcast Audio Mixer with Smooth Envelope-Follower Sidechain Auto-Ducking,
 // Automatic BGM Looping, Cosine Fade-In / Fade-Out, BS.1770-4 Loudness Normalization,

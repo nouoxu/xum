@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/graph/visualizer"
+@"github.com/xu-language/xum/graph/visualizer"
 
 #errors
 #ffi
@@ -7,13 +7,13 @@
 #os/mmap
 #strconv
 #strings
-rational #"github.com/xulang-org/xum/core/rational"
-color #"github.com/xulang-org/xum/core/color"
-media #"github.com/xulang-org/xum/core/media"
-mp4 #"github.com/xulang-org/xum/format/mp4"
-hw #"github.com/xulang-org/xum/codec/hw"
-loudness #"github.com/xulang-org/xum/dsp/loudness"
-audio_enc #"github.com/xulang-org/xum/dsp/audio_enc"
+rational #"github.com/xu-language/xum/core/rational"
+color #"github.com/xu-language/xum/core/color"
+media #"github.com/xu-language/xum/core/media"
+mp4 #"github.com/xu-language/xum/format/mp4"
+hw #"github.com/xu-language/xum/codec/hw"
+loudness #"github.com/xu-language/xum/dsp/loudness"
+audio_enc #"github.com/xu-language/xum/dsp/audio_enc"
 
 // 100% Zero-Copy Metal GPU Procedural Audio-Reactive Video Visualizer (`xum visualizer` v3.0):
 //   Pure-Xu 1024-pt STFT -> 48 logarithmic bands + attack/release ballistics + peak-hold + 64-pt wave

@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/protocol/rtmp"
+@"github.com/xu-language/xum/protocol/rtmp"
 
 #crypto/tls
 #errors
@@ -10,16 +10,16 @@
 #strings
 #sync/pool
 #time
-rational #"github.com/xulang-org/xum/core/rational"
-color #"github.com/xulang-org/xum/core/color"
-media #"github.com/xulang-org/xum/core/media"
-bitstream #"github.com/xulang-org/xum/format/bitstream"
-detect #"github.com/xulang-org/xum/format/detect"
-mp4 #"github.com/xulang-org/xum/format/mp4"
-cmaf #"github.com/xulang-org/xum/format/cmaf"
-hls #"github.com/xulang-org/xum/protocol/hls"
-live #"github.com/xulang-org/xum/protocol/live"
-platform #"github.com/xulang-org/xum/core/platform"
+rational #"github.com/xu-language/xum/core/rational"
+color #"github.com/xu-language/xum/core/color"
+media #"github.com/xu-language/xum/core/media"
+bitstream #"github.com/xu-language/xum/format/bitstream"
+detect #"github.com/xu-language/xum/format/detect"
+mp4 #"github.com/xu-language/xum/format/mp4"
+cmaf #"github.com/xu-language/xum/format/cmaf"
+hls #"github.com/xu-language/xum/protocol/hls"
+live #"github.com/xu-language/xum/protocol/live"
+platform #"github.com/xu-language/xum/core/platform"
 
 // 100% Pure-Xu RTMP 1.0 + Enhanced RTMP (H.264 AVC, Enhanced HEVC `hvc1`, AAC) Live Streaming Engine:
 //   - `push_file_rtmp` (`xum push <file> rtmp://host[:port]/app/stream [--realtime]`):

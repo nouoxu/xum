@@ -1,13 +1,13 @@
-@"github.com/xulang-org/xum/format/detect"
+@"github.com/xu-language/xum/format/detect"
 
 #errors
 #os/mmap
-media #"github.com/xulang-org/xum/core/media"
-rational #"github.com/xulang-org/xum/core/rational"
-aiff #"github.com/xulang-org/xum/format/aiff"
-caf #"github.com/xulang-org/xum/format/caf"
-avif #"github.com/xulang-org/xum/format/avif"
-bitstream #"github.com/xulang-org/xum/format/bitstream"
+media #"github.com/xu-language/xum/core/media"
+rational #"github.com/xu-language/xum/core/rational"
+aiff #"github.com/xu-language/xum/format/aiff"
+caf #"github.com/xu-language/xum/format/caf"
+avif #"github.com/xu-language/xum/format/avif"
+bitstream #"github.com/xu-language/xum/format/bitstream"
 
 const MP3_BR_V3_L1 [15]int = [15]int{0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320}
 const MP3_BR_LOW_L12 [15]int = [15]int{0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160}

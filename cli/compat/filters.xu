@@ -1,12 +1,12 @@
-@"github.com/xulang-org/xum/cli/compat"
+@"github.com/xu-language/xum/cli/compat"
 
 #math
 #os
 #strconv
 #strings
-ir #"github.com/xulang-org/xum/graph/ir"
-cfmt #"github.com/xulang-org/xum/cli/fmt"
-contract #"github.com/xulang-org/xum/agent/contract"
+ir #"github.com/xu-language/xum/graph/ir"
+cfmt #"github.com/xu-language/xum/cli/fmt"
+contract #"github.com/xu-language/xum/agent/contract"
 
 // Quote- and escape-aware FFmpeg filtergraph splitter + parameter extractor.
 

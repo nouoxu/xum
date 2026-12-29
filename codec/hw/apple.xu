@@ -1,15 +1,15 @@
-@"github.com/xulang-org/xum/codec/hw"
+@"github.com/xu-language/xum/codec/hw"
 
 #errors
 #ffi
 #strconv
 #time
-platform #"github.com/xulang-org/xum/core/platform"
+platform #"github.com/xu-language/xum/core/platform"
 
 // Dynamic FFI front-end for libxum_apple_media.dylib
 // (Apple VideoToolbox + Metal IOSurface zero-copy + 3D LUT + dynamic AV1 + 1-Decode ABR Fan-Out).
 
-const KEY_XUM_APPLE = "github.com/xulang-org/xum/codec/hw/apple"
+const KEY_XUM_APPLE = "github.com/xu-language/xum/codec/hw/apple"
 const OFF_LIB = 0
 const OFF_LOADED = 8
 const OFF_SYMS = 16

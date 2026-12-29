@@ -1,4 +1,4 @@
-@"github.com/xulang-org/xum/preview/visual"
+@"github.com/xu-language/xum/preview/visual"
 
 #errors
 #ffi
@@ -9,10 +9,10 @@ imgcol #image/color
 #os
 #os/mmap
 #strconv
-media #"github.com/xulang-org/xum/core/media"
-detect #"github.com/xulang-org/xum/format/detect"
-hw #"github.com/xulang-org/xum/codec/hw"
-metrics #"github.com/xulang-org/xum/metrics"
+media #"github.com/xu-language/xum/core/media"
+detect #"github.com/xu-language/xum/format/detect"
+hw #"github.com/xu-language/xum/codec/hw"
+metrics #"github.com/xu-language/xum/metrics"
 
 // Visual Inspector & Diagnostic Image Generator:
 //   1. `generate_contact_sheet` (`xum thumb`): Direct IDR keyframe hardware VideoToolbox

@@ -1,14 +1,14 @@
-@"github.com/xulang-org/xum/format/chapterize"
+@"github.com/xu-language/xum/format/chapterize"
 
 #errors
 #os
 #strconv
 #strings
-media #"github.com/xulang-org/xum/core/media"
-detect #"github.com/xulang-org/xum/format/detect"
-tag #"github.com/xulang-org/xum/format/tag"
-metrics #"github.com/xulang-org/xum/metrics"
-loudness #"github.com/xulang-org/xum/dsp/loudness"
+media #"github.com/xu-language/xum/core/media"
+detect #"github.com/xu-language/xum/format/detect"
+tag #"github.com/xu-language/xum/format/tag"
+metrics #"github.com/xu-language/xum/metrics"
+loudness #"github.com/xu-language/xum/dsp/loudness"
 
 // Smart Auto-Chapterizer & YouTube Timestamp Generator (`xum chapterize`):
 //   Automatically discovers logical chapters via:
