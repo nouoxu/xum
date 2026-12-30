@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/graph/fps"
+@"github.com/nouoxu/xum/graph/fps"
 
 #errors
 #ffi
@@ -6,12 +6,12 @@
 #os/mmap
 #strconv
 #strings
-rational #"github.com/xu-language/xum/core/rational"
-color #"github.com/xu-language/xum/core/color"
-media #"github.com/xu-language/xum/core/media"
-detect #"github.com/xu-language/xum/format/detect"
-mp4 #"github.com/xu-language/xum/format/mp4"
-hw #"github.com/xu-language/xum/codec/hw"
+rational #"github.com/nouoxu/xum/core/rational"
+color #"github.com/nouoxu/xum/core/color"
+media #"github.com/nouoxu/xum/core/media"
+detect #"github.com/nouoxu/xum/format/detect"
+mp4 #"github.com/nouoxu/xum/format/mp4"
+hw #"github.com/nouoxu/xum/codec/hw"
 
 // 100% Zero-Copy Apple Metal GPU Optical-Flow & Framerate Conform Engine (`xum fps` v3.2):
 //   Converts video between broadcast framerates (e.g. 24/25/30 <-> 60/120 fps) 100% zero-copy

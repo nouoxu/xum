@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/format/speed"
+@"github.com/nouoxu/xum/format/speed"
 
 #errors
 #math
@@ -6,13 +6,13 @@
 #os/mmap
 #strconv
 #strings
-media #"github.com/xu-language/xum/core/media"
-detect #"github.com/xu-language/xum/format/detect"
-mp4 #"github.com/xu-language/xum/format/mp4"
-wav #"github.com/xu-language/xum/format/wav"
-loudness #"github.com/xu-language/xum/dsp/loudness"
-timestretch #"github.com/xu-language/xum/dsp/timestretch"
-audio_enc #"github.com/xu-language/xum/dsp/audio_enc"
+media #"github.com/nouoxu/xum/core/media"
+detect #"github.com/nouoxu/xum/format/detect"
+mp4 #"github.com/nouoxu/xum/format/mp4"
+wav #"github.com/nouoxu/xum/format/wav"
+loudness #"github.com/nouoxu/xum/dsp/loudness"
+timestretch #"github.com/nouoxu/xum/dsp/timestretch"
+audio_enc #"github.com/nouoxu/xum/dsp/audio_enc"
 
 // 100% Pure-Xu Duration-Preserving Pitch Shifter (`xum pitch --semitones -12..+12`):
 //   Computes pitch ratio r = 2^(semitones/12), runs Pure-Xu WSOLA time-stretch by (1/r)

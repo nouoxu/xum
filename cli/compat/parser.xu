@@ -1,14 +1,14 @@
-@"github.com/xu-language/xum/cli/compat"
+@"github.com/nouoxu/xum/cli/compat"
 
 #flag
 #os
 #strconv
 #strings
-media #"github.com/xu-language/xum/core/media"
-ir #"github.com/xu-language/xum/graph/ir"
-dsl #"github.com/xu-language/xum/graph/dsl"
-cfmt #"github.com/xu-language/xum/cli/fmt"
-contract #"github.com/xu-language/xum/agent/contract"
+media #"github.com/nouoxu/xum/core/media"
+ir #"github.com/nouoxu/xum/graph/ir"
+dsl #"github.com/nouoxu/xum/graph/dsl"
+cfmt #"github.com/nouoxu/xum/cli/fmt"
+contract #"github.com/nouoxu/xum/agent/contract"
 
 pub struct AudioEqBand {
     pub kind int    // 0=peaking, 1=lowshelf, 2=highshelf, 3=bandpass

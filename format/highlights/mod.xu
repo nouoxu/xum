@@ -1,11 +1,11 @@
-@"github.com/xu-language/xum/format/highlights"
+@"github.com/nouoxu/xum/format/highlights"
 
 #errors
 #math
 #strconv
 #strings
-trim #"github.com/xu-language/xum/format/trim"
-loudness #"github.com/xu-language/xum/dsp/loudness"
+trim #"github.com/nouoxu/xum/format/trim"
+loudness #"github.com/nouoxu/xum/dsp/loudness"
 
 // Smart Highlight Reel Generator (`xum highlights`):
 //   Mode 1 (`--ranges "0.5-2.0,4.0-5.5"`): Manual multi-span highlight reel compilation

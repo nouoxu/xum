@@ -1,14 +1,14 @@
-@"github.com/xu-language/xum/format/split"
+@"github.com/nouoxu/xum/format/split"
 
 #errors
 #os
 #os/mmap
 #strconv
 #strings
-media #"github.com/xu-language/xum/core/media"
-detect #"github.com/xu-language/xum/format/detect"
-mp4 #"github.com/xu-language/xum/format/mp4"
-metrics #"github.com/xu-language/xum/metrics"
+media #"github.com/nouoxu/xum/core/media"
+detect #"github.com/nouoxu/xum/format/detect"
+mp4 #"github.com/nouoxu/xum/format/mp4"
+metrics #"github.com/nouoxu/xum/metrics"
 
 // Zero-Copy Smart Auto-Splitter (`xum split`):
 //   Splits any MP4/MOV/MKV/TS video into standalone playable Faststart MP4 clips with ZERO

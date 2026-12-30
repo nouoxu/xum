@@ -1,7 +1,7 @@
-@"github.com/xu-language/xum/core/media"
+@"github.com/nouoxu/xum/core/media"
 
-rational #"github.com/xu-language/xum/core/rational"
-color #"github.com/xu-language/xum/core/color"
+rational #"github.com/nouoxu/xum/core/rational"
+color #"github.com/nouoxu/xum/core/color"
 
 // Strongly-typed container, stream, sample-index, and diagnostic structures.
 // Storing sample file offsets + sizes allows both `xum probe` and `xum remux`

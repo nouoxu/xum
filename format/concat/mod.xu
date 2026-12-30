@@ -1,16 +1,16 @@
-@"github.com/xu-language/xum/format/concat"
+@"github.com/nouoxu/xum/format/concat"
 
 #errors
 #os
 #os/mmap
 #strconv
 #strings
-rational #"github.com/xu-language/xum/core/rational"
-media #"github.com/xu-language/xum/core/media"
-platform #"github.com/xu-language/xum/core/platform"
-detect #"github.com/xu-language/xum/format/detect"
-mp4 #"github.com/xu-language/xum/format/mp4"
-bitstream #"github.com/xu-language/xum/format/bitstream"
+rational #"github.com/nouoxu/xum/core/rational"
+media #"github.com/nouoxu/xum/core/media"
+platform #"github.com/nouoxu/xum/core/platform"
+detect #"github.com/nouoxu/xum/format/detect"
+mp4 #"github.com/nouoxu/xum/format/mp4"
+bitstream #"github.com/nouoxu/xum/format/bitstream"
 
 // 100% Pure-Xu Zero-Copy Multi-File Seamless Concatenator (`xum concat`).
 // Performs full pre-write track layout & decoder-config compatibility preflight,

@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/codec/hw"
+@"github.com/nouoxu/xum/codec/hw"
 
 #errors
 #ffi
@@ -6,7 +6,7 @@
 #simd
 #strconv
 #time
-platform #"github.com/xu-language/xum/core/platform"
+platform #"github.com/nouoxu/xum/core/platform"
 
 // Cross-Platform Portable GPU/Codec/Pixel Bridge dynamic FFI front-end
 // (`libxum_portable_media.dylib` / `libxum_portable_media.so` / `xum_portable_media.dll`).
@@ -38,7 +38,7 @@ pub const IMGCAP_ZLIB_PNG = 1
 pub const IMGCAP_TURBOJPEG = 2
 pub const IMGCAP_AVCODEC_MJPEG = 4
 
-const KEY_XUM_PORTABLE = "github.com/xu-language/xum/codec/hw/portable"
+const KEY_XUM_PORTABLE = "github.com/nouoxu/xum/codec/hw/portable"
 const PORT_OFF_LIB = 0
 const PORT_OFF_LOADED = 8
 const PORT_OFF_SYMS = 16

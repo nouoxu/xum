@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/dsp/enhance"
+@"github.com/nouoxu/xum/dsp/enhance"
 
 #errors
 #ffi
@@ -8,13 +8,13 @@
 #simd
 #strconv
 #strings
-media #"github.com/xu-language/xum/core/media"
-platform #"github.com/xu-language/xum/core/platform"
-detect #"github.com/xu-language/xum/format/detect"
-mp4 #"github.com/xu-language/xum/format/mp4"
-wav #"github.com/xu-language/xum/format/wav"
-loudness #"github.com/xu-language/xum/dsp/loudness"
-audio_enc #"github.com/xu-language/xum/dsp/audio_enc"
+media #"github.com/nouoxu/xum/core/media"
+platform #"github.com/nouoxu/xum/core/platform"
+detect #"github.com/nouoxu/xum/format/detect"
+mp4 #"github.com/nouoxu/xum/format/mp4"
+wav #"github.com/nouoxu/xum/format/wav"
+loudness #"github.com/nouoxu/xum/dsp/loudness"
+audio_enc #"github.com/nouoxu/xum/dsp/audio_enc"
 
 // 100% Pure-Xu Broadcast Audio Restoration & Mastering DSP Engine (`xum enhance`):
 //   1. Radix-2 Cooley-Tukey In-Place FFT / IFFT (N=1024, 75%-overlap Hann STFT)

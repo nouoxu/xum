@@ -1,10 +1,10 @@
-@"github.com/xu-language/xum/codec/hw"
+@"github.com/nouoxu/xum/codec/hw"
 
 #errors
 #ffi
 #strconv
 #strings
-platform #"github.com/xu-language/xum/core/platform"
+platform #"github.com/nouoxu/xum/core/platform"
 
 // Dynamic FFI front-end for Apple Neural Engine (ANE) Vision & Zero-Copy Metal Vision Pipe
 // (`xum_metal_vision.m` inside `libxum_apple_media.dylib`).
@@ -22,7 +22,7 @@ pub const VPIPE_BOKEH = 2
 pub const VPIPE_BG_REMOVE = 3
 pub const VPIPE_BG_FX = 4
 
-const KEY_XUM_VISION = "github.com/xu-language/xum/codec/hw/vision"
+const KEY_XUM_VISION = "github.com/nouoxu/xum/codec/hw/vision"
 const VIS_OFF_LIB = 0
 const VIS_OFF_LOADED = 8
 const VIS_OFF_SYMS = 16

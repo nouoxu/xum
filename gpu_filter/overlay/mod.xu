@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/gpu_filter/overlay"
+@"github.com/nouoxu/xum/gpu_filter/overlay"
 
 #errors
 #image
@@ -6,7 +6,7 @@
 #image/jpeg
 #os
 #os/mmap
-hw #"github.com/xu-language/xum/codec/hw"
+hw #"github.com/nouoxu/xum/codec/hw"
 
 // External Watermark / Overlay Image Loader (PNG + JPEG).
 // Uses fast C11/zlib/libturbojpeg decode via libxum_portable_media when available,

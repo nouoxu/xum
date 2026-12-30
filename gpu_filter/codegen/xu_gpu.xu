@@ -1,8 +1,8 @@
-@"github.com/xu-language/xum/gpu_filter/codegen"
+@"github.com/nouoxu/xum/gpu_filter/codegen"
 
 #io
 
-color #"github.com/xu-language/xum/core/color"
+color #"github.com/nouoxu/xum/core/color"
 
 // Pure-Xu `#gpu` ABI-Compatible Single-Pass Fused Video Compute Shader Emitters.
 // Produces shaders matching `#gpu` ComputeResourcesDesc slot conventions:

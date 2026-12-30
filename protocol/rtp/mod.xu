@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/protocol/rtp"
+@"github.com/nouoxu/xum/protocol/rtp"
 
 #errors
 #net
@@ -7,13 +7,13 @@
 #strconv
 #strings
 #time
-rational #"github.com/xu-language/xum/core/rational"
-color #"github.com/xu-language/xum/core/color"
-media #"github.com/xu-language/xum/core/media"
-bitstream #"github.com/xu-language/xum/format/bitstream"
-mp4 #"github.com/xu-language/xum/format/mp4"
-mpegts #"github.com/xu-language/xum/format/mpegts"
-rtsp #"github.com/xu-language/xum/protocol/rtsp"
+rational #"github.com/nouoxu/xum/core/rational"
+color #"github.com/nouoxu/xum/core/color"
+media #"github.com/nouoxu/xum/core/media"
+bitstream #"github.com/nouoxu/xum/format/bitstream"
+mp4 #"github.com/nouoxu/xum/format/mp4"
+mpegts #"github.com/nouoxu/xum/format/mpegts"
+rtsp #"github.com/nouoxu/xum/protocol/rtsp"
 
 // 100% Pure-Xu RTP Push & Pull + SDP Support:
 //   - Direct RTP over UDP (`rtp://host:port`) with RFC 6184 H.264 & RFC 3640 AAC

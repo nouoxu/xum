@@ -1,11 +1,11 @@
-@"github.com/xu-language/xum/cli/compat"
+@"github.com/nouoxu/xum/cli/compat"
 
 #errors
 #os
 #strconv
 #strings
-media #"github.com/xu-language/xum/core/media"
-cfmt #"github.com/xu-language/xum/cli/fmt"
+media #"github.com/nouoxu/xum/core/media"
+cfmt #"github.com/nouoxu/xum/cli/fmt"
 
 // FFmpeg FFMETADATA1 formatter & parser (`-f ffmetadata` export/import).
 

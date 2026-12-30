@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/format/avi"
+@"github.com/nouoxu/xum/format/avi"
 
 #errors
 #ffi
@@ -6,10 +6,10 @@
 #os/mmap
 #strconv
 #strings
-rational #"github.com/xu-language/xum/core/rational"
-media #"github.com/xu-language/xum/core/media"
-platform #"github.com/xu-language/xum/core/platform"
-bitstream #"github.com/xu-language/xum/format/bitstream"
+rational #"github.com/nouoxu/xum/core/rational"
+media #"github.com/nouoxu/xum/core/media"
+platform #"github.com/nouoxu/xum/core/platform"
+bitstream #"github.com/nouoxu/xum/format/bitstream"
 
 // 100% Pure-Xu Zero-Copy RIFF/AVI Demuxer & Muxer.
 // Supports H.264, HEVC, MJPEG, MPEG-4 video and AAC (0x00FF), MP3 (0x0055), PCM (0x0001) audio.

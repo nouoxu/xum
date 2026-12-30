@@ -205,7 +205,7 @@ def render_benchmark_excerpt(version: str) -> str:
         "",
         f"- **Pass Rate**: `{sm.get('passed', 0)}/{sm.get('total_workloads', 0)}` workloads verified (`0` decode errors via `ffprobe` & `ffmpeg -v error -f null -`)",
         f"- **Overall Efficiency vs FFmpeg (Geomean)**: **`{gm:.2f}×`** (`{sm.get('wins_vs_ffmpeg', 0)}/{sm.get('compared_vs_ffmpeg', 0)}` head-to-head workloads `>= 1.00×`, efficiency ratio = `FFmpeg wall time / xum wall time`)",
-        "- Full breakdown: [`bench/reports/ffmpeg_comparison.md`](https://github.com/xu-language/xum/blob/main/bench/reports/ffmpeg_comparison.md)",
+        "- Full breakdown: [`bench/reports/ffmpeg_comparison.md`](https://github.com/nouoxu/xum/blob/main/bench/reports/ffmpeg_comparison.md)",
     ]
     return "\n".join(lines)
 
@@ -276,12 +276,12 @@ def cmd_assemble(args: argparse.Namespace) -> int:
         "",
         "**macOS / Linux:**",
         "```sh",
-        f"curl -fsSL https://github.com/xu-language/xum/releases/download/{tag}/install.sh | XUM_VERSION={tag} sh",
+        f"curl -fsSL https://github.com/nouoxu/xum/releases/download/{tag}/install.sh | XUM_VERSION={tag} sh",
         "```",
         "",
         "**Windows (PowerShell):**",
         "```powershell",
-        f"$env:XUM_VERSION='{tag}'; irm https://github.com/xu-language/xum/releases/download/{tag}/install.ps1 | iex",
+        f"$env:XUM_VERSION='{tag}'; irm https://github.com/nouoxu/xum/releases/download/{tag}/install.ps1 | iex",
         "```",
         "",
         "### Release Assets",

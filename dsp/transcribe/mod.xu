@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/dsp/transcribe"
+@"github.com/nouoxu/xum/dsp/transcribe"
 
 #encoding/json
 #errors
@@ -7,12 +7,12 @@
 #os/exec
 #strconv
 #strings
-platform #"github.com/xu-language/xum/core/platform"
-wav #"github.com/xu-language/xum/format/wav"
-subtitle #"github.com/xu-language/xum/format/subtitle"
-loudness #"github.com/xu-language/xum/dsp/loudness"
-captions #"github.com/xu-language/xum/graph/captions"
-audio #"github.com/xu-language/xum/codec/audio"
+platform #"github.com/nouoxu/xum/core/platform"
+wav #"github.com/nouoxu/xum/format/wav"
+subtitle #"github.com/nouoxu/xum/format/subtitle"
+loudness #"github.com/nouoxu/xum/dsp/loudness"
+captions #"github.com/nouoxu/xum/graph/captions"
+audio #"github.com/nouoxu/xum/codec/audio"
 
 // 100% Local Offline Speech-to-Text (ASR) & Word-Level Transcript Engine (`xum transcribe` v3.9):
 //   - Pure-Xu zero-FFmpeg audio extraction via dsp/loudness + format/wav (mono 16 kHz PCM16)

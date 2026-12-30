@@ -1,9 +1,9 @@
-@"github.com/xu-language/xum/gpu_filter/codegen"
+@"github.com/nouoxu/xum/gpu_filter/codegen"
 
 #io
 
-color #"github.com/xu-language/xum/core/color"
-ir #"github.com/xu-language/xum/graph/ir"
+color #"github.com/nouoxu/xum/core/color"
+ir #"github.com/nouoxu/xum/graph/ir"
 
 // Cross-Platform Vulkan 1.2 / GLSL 450 Compute Shader Fusion Generator.
 // Compiles the exact same xum `FusionConfig` MediaGraph IR into a single-pass

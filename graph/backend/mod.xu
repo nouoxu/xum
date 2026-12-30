@@ -1,14 +1,14 @@
-@"github.com/xu-language/xum/graph/backend"
+@"github.com/nouoxu/xum/graph/backend"
 
 #errors
 #strconv
 #strings
-ver #"github.com/xu-language/xum/core/version"
-media #"github.com/xu-language/xum/core/media"
-ir #"github.com/xu-language/xum/graph/ir"
-codegen #"github.com/xu-language/xum/gpu_filter/codegen"
-hw #"github.com/xu-language/xum/codec/hw"
-hash #"github.com/xu-language/xum/format/hash"
+ver #"github.com/nouoxu/xum/core/version"
+media #"github.com/nouoxu/xum/core/media"
+ir #"github.com/nouoxu/xum/graph/ir"
+codegen #"github.com/nouoxu/xum/gpu_filter/codegen"
+hw #"github.com/nouoxu/xum/codec/hw"
+hash #"github.com/nouoxu/xum/format/hash"
 
 pub struct BackendDecision {
     pub requested_backend string

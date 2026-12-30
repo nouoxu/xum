@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/protocol/avatar"
+@"github.com/nouoxu/xum/protocol/avatar"
 
 #encoding/json
 #errors
@@ -6,10 +6,10 @@
 #os/exec
 #strconv
 #strings
-platform #"github.com/xu-language/xum/core/platform"
-ver #"github.com/xu-language/xum/core/version"
-hw #"github.com/xu-language/xum/codec/hw"
-wav #"github.com/xu-language/xum/format/wav"
+platform #"github.com/nouoxu/xum/core/platform"
+ver #"github.com/nouoxu/xum/core/version"
+hw #"github.com/nouoxu/xum/codec/hw"
+wav #"github.com/nouoxu/xum/format/wav"
 
 pub struct AvatarLiveConfig {
     pub model_path string

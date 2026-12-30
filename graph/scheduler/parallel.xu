@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/graph/scheduler"
+@"github.com/nouoxu/xum/graph/scheduler"
 
 #encoding/hex
 #encoding/json
@@ -9,25 +9,25 @@
 #strconv
 #strings
 #sync/pool
-ver #"github.com/xu-language/xum/core/version"
-color #"github.com/xu-language/xum/core/color"
-media #"github.com/xu-language/xum/core/media"
-platform #"github.com/xu-language/xum/core/platform"
-hash #"github.com/xu-language/xum/format/hash"
-detect #"github.com/xu-language/xum/format/detect"
-mp4 #"github.com/xu-language/xum/format/mp4"
-mkv #"github.com/xu-language/xum/format/mkv"
-ir #"github.com/xu-language/xum/graph/ir"
-backend #"github.com/xu-language/xum/graph/backend"
-compiler #"github.com/xu-language/xum/graph/compiler"
-hw #"github.com/xu-language/xum/codec/hw"
-lut #"github.com/xu-language/xum/gpu_filter/lut"
-overlay #"github.com/xu-language/xum/gpu_filter/overlay"
-subtitle #"github.com/xu-language/xum/format/subtitle"
-audio_enc #"github.com/xu-language/xum/dsp/audio_enc"
-metrics #"github.com/xu-language/xum/metrics"
-portable_video #"github.com/xu-language/xum/graph/portable_video"
-cfmt #"github.com/xu-language/xum/cli/fmt"
+ver #"github.com/nouoxu/xum/core/version"
+color #"github.com/nouoxu/xum/core/color"
+media #"github.com/nouoxu/xum/core/media"
+platform #"github.com/nouoxu/xum/core/platform"
+hash #"github.com/nouoxu/xum/format/hash"
+detect #"github.com/nouoxu/xum/format/detect"
+mp4 #"github.com/nouoxu/xum/format/mp4"
+mkv #"github.com/nouoxu/xum/format/mkv"
+ir #"github.com/nouoxu/xum/graph/ir"
+backend #"github.com/nouoxu/xum/graph/backend"
+compiler #"github.com/nouoxu/xum/graph/compiler"
+hw #"github.com/nouoxu/xum/codec/hw"
+lut #"github.com/nouoxu/xum/gpu_filter/lut"
+overlay #"github.com/nouoxu/xum/gpu_filter/overlay"
+subtitle #"github.com/nouoxu/xum/format/subtitle"
+audio_enc #"github.com/nouoxu/xum/dsp/audio_enc"
+metrics #"github.com/nouoxu/xum/metrics"
+portable_video #"github.com/nouoxu/xum/graph/portable_video"
+cfmt #"github.com/nouoxu/xum/cli/fmt"
 
 // Native M:N Multi-Core GOP-Parallel Transcoder + Resumable Checkpoint Engine.
 // Powered directly by xu-dev's `#sync/pool` (`pool.set_max_procs` + `xu` coroutines + typed `chan`).

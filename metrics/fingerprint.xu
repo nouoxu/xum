@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/metrics"
+@"github.com/nouoxu/xum/metrics"
 
 #errors
 #ffi
@@ -8,10 +8,10 @@
 #strconv
 #strings
 #sync/pool
-media #"github.com/xu-language/xum/core/media"
-platform #"github.com/xu-language/xum/core/platform"
-detect #"github.com/xu-language/xum/format/detect"
-hw #"github.com/xu-language/xum/codec/hw"
+media #"github.com/nouoxu/xum/core/media"
+platform #"github.com/nouoxu/xum/core/platform"
+detect #"github.com/nouoxu/xum/format/detect"
+hw #"github.com/nouoxu/xum/codec/hw"
 
 // 100% Pure-Xu 2D-DCT Perceptual Video Fingerprint & Cross-Codec Deduplication (`xum fingerprint` / `xum dedup`).
 // Uses hardware VideoToolbox / dav1d Y-plane decoding sampled at fixed presentation timestamps,

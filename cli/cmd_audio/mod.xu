@@ -1,24 +1,24 @@
-@"github.com/xu-language/xum/cli/cmd_audio"
+@"github.com/nouoxu/xum/cli/cmd_audio"
 
 #flag
 #strconv
 #strings
-speed #"github.com/xu-language/xum/format/speed"
-dsl #"github.com/xu-language/xum/graph/dsl"
-loudness #"github.com/xu-language/xum/dsp/loudness"
-mixer #"github.com/xu-language/xum/dsp/mixer"
-enhance #"github.com/xu-language/xum/dsp/enhance"
-spatial #"github.com/xu-language/xum/dsp/spatial"
-master #"github.com/xu-language/xum/dsp/master"
-beats #"github.com/xu-language/xum/dsp/beats"
-stems #"github.com/xu-language/xum/dsp/stems"
-key #"github.com/xu-language/xum/dsp/key"
-avsync #"github.com/xu-language/xum/dsp/sync"
-voice #"github.com/xu-language/xum/dsp/voice"
-audio_qc #"github.com/xu-language/xum/dsp/audio_qc"
-podcast #"github.com/xu-language/xum/dsp/podcast"
-visual #"github.com/xu-language/xum/preview/visual"
-cfmt #"github.com/xu-language/xum/cli/fmt"
+speed #"github.com/nouoxu/xum/format/speed"
+dsl #"github.com/nouoxu/xum/graph/dsl"
+loudness #"github.com/nouoxu/xum/dsp/loudness"
+mixer #"github.com/nouoxu/xum/dsp/mixer"
+enhance #"github.com/nouoxu/xum/dsp/enhance"
+spatial #"github.com/nouoxu/xum/dsp/spatial"
+master #"github.com/nouoxu/xum/dsp/master"
+beats #"github.com/nouoxu/xum/dsp/beats"
+stems #"github.com/nouoxu/xum/dsp/stems"
+key #"github.com/nouoxu/xum/dsp/key"
+avsync #"github.com/nouoxu/xum/dsp/sync"
+voice #"github.com/nouoxu/xum/dsp/voice"
+audio_qc #"github.com/nouoxu/xum/dsp/audio_qc"
+podcast #"github.com/nouoxu/xum/dsp/podcast"
+visual #"github.com/nouoxu/xum/preview/visual"
+cfmt #"github.com/nouoxu/xum/cli/fmt"
 
 pub fn cmd_loudness(args &[]string) int {
     $fs := flag.new_set("loudness")

@@ -1,7 +1,7 @@
 #!/usr/bin/env sh
 set -eu
 
-REPO="xu-language/xum"
+REPO="nouoxu/xum"
 DEFAULT_VERSION="latest"
 VERSION="${XUM_VERSION:-$DEFAULT_VERSION}"
 RELEASE_BASE_URL="${XUM_RELEASE_BASE_URL:-https://github.com/${REPO}/releases}"

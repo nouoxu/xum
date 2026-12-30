@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/graph/coreml"
+@"github.com/nouoxu/xum/graph/coreml"
 
 #errors
 #ffi
@@ -6,12 +6,12 @@
 #os/mmap
 #strconv
 #strings
-rational #"github.com/xu-language/xum/core/rational"
-color #"github.com/xu-language/xum/core/color"
-media #"github.com/xu-language/xum/core/media"
-detect #"github.com/xu-language/xum/format/detect"
-mp4 #"github.com/xu-language/xum/format/mp4"
-hw #"github.com/xu-language/xum/codec/hw"
+rational #"github.com/nouoxu/xum/core/rational"
+color #"github.com/nouoxu/xum/core/color"
+media #"github.com/nouoxu/xum/core/media"
+detect #"github.com/nouoxu/xum/format/detect"
+mp4 #"github.com/nouoxu/xum/format/mp4"
+hw #"github.com/nouoxu/xum/codec/hw"
 
 // Apple CoreML Neural Engine (ANE / GPU / CPU) Zero-Copy Video Pipeline (M37):
 //   VideoToolbox HW Decode (NV12 BT.709 / 10-bit P010 HDR10)

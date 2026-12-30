@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/graph/layout"
+@"github.com/nouoxu/xum/graph/layout"
 
 #errors
 #ffi
@@ -6,13 +6,13 @@
 #os/mmap
 #strconv
 #strings
-rational #"github.com/xu-language/xum/core/rational"
-color #"github.com/xu-language/xum/core/color"
-media #"github.com/xu-language/xum/core/media"
-detect #"github.com/xu-language/xum/format/detect"
-mp4 #"github.com/xu-language/xum/format/mp4"
-codegen #"github.com/xu-language/xum/gpu_filter/codegen"
-hw #"github.com/xu-language/xum/codec/hw"
+rational #"github.com/nouoxu/xum/core/rational"
+color #"github.com/nouoxu/xum/core/color"
+media #"github.com/nouoxu/xum/core/media"
+detect #"github.com/nouoxu/xum/format/detect"
+mp4 #"github.com/nouoxu/xum/format/mp4"
+codegen #"github.com/nouoxu/xum/gpu_filter/codegen"
+hw #"github.com/nouoxu/xum/codec/hw"
 
 // 100% Zero-Copy Multi-Camera Apple Metal GPU Studio Layout Composer (`xum layout` v3.1):
 //   ALL 3 templates (`dual-card`, `streamer`, AND 3-cam `triptych`) run 100% zero-copy on

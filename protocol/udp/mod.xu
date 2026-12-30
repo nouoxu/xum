@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/protocol/udp"
+@"github.com/nouoxu/xum/protocol/udp"
 
 #errors
 #net
@@ -7,8 +7,8 @@
 #strconv
 #strings
 #time
-mpegts #"github.com/xu-language/xum/format/mpegts"
-live #"github.com/xu-language/xum/protocol/live"
+mpegts #"github.com/nouoxu/xum/format/mpegts"
+live #"github.com/nouoxu/xum/protocol/live"
 
 // 100% Pure-Xu UDP MPEG-TS Push & Pull Transport (`udp://host:port[?pkt_size=N&timeout=US]`):
 // Uses stdlib `#net` UDPConn/PacketConn sockets with pacing on push and deadline-bounded

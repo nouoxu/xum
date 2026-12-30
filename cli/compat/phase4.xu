@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/cli/compat"
+@"github.com/nouoxu/xum/cli/compat"
 
 #errors
 #ffi
@@ -7,19 +7,19 @@
 #os/mmap
 #strconv
 #strings
-platform #"github.com/xu-language/xum/core/platform"
-media #"github.com/xu-language/xum/core/media"
-detect #"github.com/xu-language/xum/format/detect"
-webp #"github.com/xu-language/xum/format/webp"
-apng #"github.com/xu-language/xum/format/apng"
-avif #"github.com/xu-language/xum/format/avif"
-mkv #"github.com/xu-language/xum/format/mkv"
-mp4 #"github.com/xu-language/xum/format/mp4"
-loudness #"github.com/xu-language/xum/dsp/loudness"
-audio_enc #"github.com/xu-language/xum/dsp/audio_enc"
-hw #"github.com/xu-language/xum/codec/hw"
-overlay #"github.com/xu-language/xum/gpu_filter/overlay"
-cfmt #"github.com/xu-language/xum/cli/fmt"
+platform #"github.com/nouoxu/xum/core/platform"
+media #"github.com/nouoxu/xum/core/media"
+detect #"github.com/nouoxu/xum/format/detect"
+webp #"github.com/nouoxu/xum/format/webp"
+apng #"github.com/nouoxu/xum/format/apng"
+avif #"github.com/nouoxu/xum/format/avif"
+mkv #"github.com/nouoxu/xum/format/mkv"
+mp4 #"github.com/nouoxu/xum/format/mp4"
+loudness #"github.com/nouoxu/xum/dsp/loudness"
+audio_enc #"github.com/nouoxu/xum/dsp/audio_enc"
+hw #"github.com/nouoxu/xum/codec/hw"
+overlay #"github.com/nouoxu/xum/gpu_filter/overlay"
+cfmt #"github.com/nouoxu/xum/cli/fmt"
 
 // Phase 4 FFmpeg Compat Engines:
 //   - Still & animated lossless WebP (VP8L) + APNG encoders with full RGBA Alpha preservation

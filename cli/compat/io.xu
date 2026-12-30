@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/cli/compat"
+@"github.com/nouoxu/xum/cli/compat"
 
 #errors
 #net/http
@@ -6,17 +6,17 @@
 #os/mmap
 #strconv
 #strings
-platform #"github.com/xu-language/xum/core/platform"
-hw #"github.com/xu-language/xum/codec/hw"
-detect #"github.com/xu-language/xum/format/detect"
-mux #"github.com/xu-language/xum/format/mux"
-rtmp #"github.com/xu-language/xum/protocol/rtmp"
-httpflv #"github.com/xu-language/xum/protocol/httpflv"
-rtsp #"github.com/xu-language/xum/protocol/rtsp"
-rtp #"github.com/xu-language/xum/protocol/rtp"
-srt #"github.com/xu-language/xum/protocol/srt"
-udp #"github.com/xu-language/xum/protocol/udp"
-contract #"github.com/xu-language/xum/agent/contract"
+platform #"github.com/nouoxu/xum/core/platform"
+hw #"github.com/nouoxu/xum/codec/hw"
+detect #"github.com/nouoxu/xum/format/detect"
+mux #"github.com/nouoxu/xum/format/mux"
+rtmp #"github.com/nouoxu/xum/protocol/rtmp"
+httpflv #"github.com/nouoxu/xum/protocol/httpflv"
+rtsp #"github.com/nouoxu/xum/protocol/rtsp"
+rtp #"github.com/nouoxu/xum/protocol/rtp"
+srt #"github.com/nouoxu/xum/protocol/srt"
+udp #"github.com/nouoxu/xum/protocol/udp"
+contract #"github.com/nouoxu/xum/agent/contract"
 
 pub struct IoStage {
     pub temp_dir string

@@ -1,15 +1,15 @@
-@"github.com/xu-language/xum/graph/compiler"
+@"github.com/nouoxu/xum/graph/compiler"
 
 #errors
 #gpu/video
 #strconv
 #sync/pool
-color #"github.com/xu-language/xum/core/color"
-media #"github.com/xu-language/xum/core/media"
-ir #"github.com/xu-language/xum/graph/ir"
-codegen #"github.com/xu-language/xum/gpu_filter/codegen"
-hw #"github.com/xu-language/xum/codec/hw"
-av1 #"github.com/xu-language/xum/codec/av1"
+color #"github.com/nouoxu/xum/core/color"
+media #"github.com/nouoxu/xum/core/media"
+ir #"github.com/nouoxu/xum/graph/ir"
+codegen #"github.com/nouoxu/xum/gpu_filter/codegen"
+hw #"github.com/nouoxu/xum/codec/hw"
+av1 #"github.com/nouoxu/xum/codec/av1"
 
 // MediaGraph Compiler:
 //   Pass 1: Validate input/output codecs, dimensions (even-aligned for 4:2:0), and ColorMeta.

@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/format/detect"
+@"github.com/nouoxu/xum/format/detect"
 
 #errors
 #ffi
@@ -6,16 +6,16 @@
 #os/mmap
 #strconv
 #strings
-rational #"github.com/xu-language/xum/core/rational"
-media #"github.com/xu-language/xum/core/media"
-platform #"github.com/xu-language/xum/core/platform"
-mp4 #"github.com/xu-language/xum/format/mp4"
-mkv #"github.com/xu-language/xum/format/mkv"
-mpegts #"github.com/xu-language/xum/format/mpegts"
-flv #"github.com/xu-language/xum/format/flv"
-avi #"github.com/xu-language/xum/format/avi"
-ogg #"github.com/xu-language/xum/format/ogg"
-bitstream #"github.com/xu-language/xum/format/bitstream"
+rational #"github.com/nouoxu/xum/core/rational"
+media #"github.com/nouoxu/xum/core/media"
+platform #"github.com/nouoxu/xum/core/platform"
+mp4 #"github.com/nouoxu/xum/format/mp4"
+mkv #"github.com/nouoxu/xum/format/mkv"
+mpegts #"github.com/nouoxu/xum/format/mpegts"
+flv #"github.com/nouoxu/xum/format/flv"
+avi #"github.com/nouoxu/xum/format/avi"
+ogg #"github.com/nouoxu/xum/format/ogg"
+bitstream #"github.com/nouoxu/xum/format/bitstream"
 
 // Magic-byte container detection, unified probe, GOP-aligned stream slicing,
 // and cross-container lossless zero-copy remux orchestration (MP4/fMP4 <-> MKV/WebM <-> MPEG-TS <-> FLV <-> AVI <-> Ogg).
@@ -29,7 +29,7 @@ pub const FMT_AVI = 5
 pub const FMT_OGG = 6
 pub const FMT_WAV = 7
 pub const FMT_FLAC = 8
-const KEY_DETECT_TMP = "github.com/xu-language/xum/format/detect/tmp_seq"
+const KEY_DETECT_TMP = "github.com/nouoxu/xum/format/detect/tmp_seq"
 pub const FMT_MP3 = 9
 pub const FMT_PNG = 10
 pub const FMT_JPEG = 11

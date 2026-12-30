@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/preview/visual"
+@"github.com/nouoxu/xum/preview/visual"
 
 #errors
 #ffi
@@ -8,9 +8,9 @@
 #os/mmap
 #strconv
 #strings
-media #"github.com/xu-language/xum/core/media"
-detect #"github.com/xu-language/xum/format/detect"
-hw #"github.com/xu-language/xum/codec/hw"
+media #"github.com/nouoxu/xum/core/media"
+detect #"github.com/nouoxu/xum/format/detect"
+hw #"github.com/nouoxu/xum/codec/hw"
 
 // Hardware Video Timeline Filmstrip & Movie Color Barcode Generator (`xum filmstrip`):
 //   Mode 1 (`--mode strip`, default): Classic 35mm cinema filmstrip PNG with top/bottom

@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/format/bitstream"
+@"github.com/nouoxu/xum/format/bitstream"
 
 #errors
 #ffi
@@ -6,8 +6,8 @@
 #os/mmap
 #strconv
 #strings
-media #"github.com/xu-language/xum/core/media"
-platform #"github.com/xu-language/xum/core/platform"
+media #"github.com/nouoxu/xum/core/media"
+platform #"github.com/nouoxu/xum/core/platform"
 
 const BSF_KNOWN_CSV = "aac_adtstoasc,av1_metadata,chomp,dca_core,dump_extra,extract_extradata,filter_units,h264_metadata,h264_mp4toannexb,hevc_metadata,hevc_mp4toannexb,mpeg2_metadata,noise,prores_metadata,remove_extra,setts,truehd_core,vp9_superframe,vp9_superframe_split"
 

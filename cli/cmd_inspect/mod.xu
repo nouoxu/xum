@@ -1,18 +1,18 @@
-@"github.com/xu-language/xum/cli/cmd_inspect"
+@"github.com/nouoxu/xum/cli/cmd_inspect"
 
 #errors
 #flag
 #strconv
 #strings
-detect #"github.com/xu-language/xum/format/detect"
-highlights #"github.com/xu-language/xum/format/highlights"
-inspect #"github.com/xu-language/xum/format/inspect"
-hash #"github.com/xu-language/xum/format/hash"
-streamcheck #"github.com/xu-language/xum/protocol/streamcheck"
-metrics #"github.com/xu-language/xum/metrics"
-visual #"github.com/xu-language/xum/preview/visual"
-cfmt #"github.com/xu-language/xum/cli/fmt"
-chelp #"github.com/xu-language/xum/cli/help"
+detect #"github.com/nouoxu/xum/format/detect"
+highlights #"github.com/nouoxu/xum/format/highlights"
+inspect #"github.com/nouoxu/xum/format/inspect"
+hash #"github.com/nouoxu/xum/format/hash"
+streamcheck #"github.com/nouoxu/xum/protocol/streamcheck"
+metrics #"github.com/nouoxu/xum/metrics"
+visual #"github.com/nouoxu/xum/preview/visual"
+cfmt #"github.com/nouoxu/xum/cli/fmt"
+chelp #"github.com/nouoxu/xum/cli/help"
 
 pub fn cmd_quality(args &[]string) int {
     $fs := flag.new_set("quality")

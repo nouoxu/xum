@@ -1,7 +1,7 @@
-@"github.com/xu-language/xum/dsp/tts"
+@"github.com/nouoxu/xum/dsp/tts"
 
 #math
-enhance #"github.com/xu-language/xum/dsp/enhance"
+enhance #"github.com/nouoxu/xum/dsp/enhance"
 
 const MAX_STFT_SAMPLES int = 268435456
 

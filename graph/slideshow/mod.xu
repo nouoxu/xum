@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/graph/slideshow"
+@"github.com/nouoxu/xum/graph/slideshow"
 
 #errors
 #os
@@ -6,15 +6,15 @@
 #strconv
 #strings
 #sync/pool
-rational #"github.com/xu-language/xum/core/rational"
-color #"github.com/xu-language/xum/core/color"
-media #"github.com/xu-language/xum/core/media"
-platform #"github.com/xu-language/xum/core/platform"
-mp4 #"github.com/xu-language/xum/format/mp4"
-overlay #"github.com/xu-language/xum/gpu_filter/overlay"
-hw #"github.com/xu-language/xum/codec/hw"
-loudness #"github.com/xu-language/xum/dsp/loudness"
-audio_enc #"github.com/xu-language/xum/dsp/audio_enc"
+rational #"github.com/nouoxu/xum/core/rational"
+color #"github.com/nouoxu/xum/core/color"
+media #"github.com/nouoxu/xum/core/media"
+platform #"github.com/nouoxu/xum/core/platform"
+mp4 #"github.com/nouoxu/xum/format/mp4"
+overlay #"github.com/nouoxu/xum/gpu_filter/overlay"
+hw #"github.com/nouoxu/xum/codec/hw"
+loudness #"github.com/nouoxu/xum/dsp/loudness"
+audio_enc #"github.com/nouoxu/xum/dsp/audio_enc"
 
 // GPU Hardware Slideshow (Ken Burns + Smooth Crossfade) & Image-Sequence Video Encoder (`xum slideshow`).
 // Decodes PNG/JPEG frames concurrently on native M:N CPU workers (`#image/png`, `#image/jpeg`),

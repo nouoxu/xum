@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/graph/onnx"
+@"github.com/nouoxu/xum/graph/onnx"
 
 #errors
 #ffi
@@ -10,12 +10,12 @@
 #simd
 #strconv
 #strings
-rational #"github.com/xu-language/xum/core/rational"
-color #"github.com/xu-language/xum/core/color"
-media #"github.com/xu-language/xum/core/media"
-detect #"github.com/xu-language/xum/format/detect"
-mp4 #"github.com/xu-language/xum/format/mp4"
-hw #"github.com/xu-language/xum/codec/hw"
+rational #"github.com/nouoxu/xum/core/rational"
+color #"github.com/nouoxu/xum/core/color"
+media #"github.com/nouoxu/xum/core/media"
+detect #"github.com/nouoxu/xum/format/detect"
+mp4 #"github.com/nouoxu/xum/format/mp4"
+hw #"github.com/nouoxu/xum/codec/hw"
 
 // Cross-Platform ONNX Runtime Neural Model Inspection + Live Image & Video Inference (`xum onnx`).
 // Image mode works cross-platform (macOS/Linux/Windows) using `#image/png` & `#image/jpeg`.

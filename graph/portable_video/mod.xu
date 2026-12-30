@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/graph/portable_video"
+@"github.com/nouoxu/xum/graph/portable_video"
 
 #encoding/hex
 #errors
@@ -8,18 +8,18 @@
 #strconv
 #strings
 #sync/pool
-rational #"github.com/xu-language/xum/core/rational"
-color #"github.com/xu-language/xum/core/color"
-media #"github.com/xu-language/xum/core/media"
-platform #"github.com/xu-language/xum/core/platform"
-detect #"github.com/xu-language/xum/format/detect"
-mp4 #"github.com/xu-language/xum/format/mp4"
-mkv #"github.com/xu-language/xum/format/mkv"
-ir #"github.com/xu-language/xum/graph/ir"
-backend #"github.com/xu-language/xum/graph/backend"
-hw #"github.com/xu-language/xum/codec/hw"
-loudness #"github.com/xu-language/xum/dsp/loudness"
-audio_enc #"github.com/xu-language/xum/dsp/audio_enc"
+rational #"github.com/nouoxu/xum/core/rational"
+color #"github.com/nouoxu/xum/core/color"
+media #"github.com/nouoxu/xum/core/media"
+platform #"github.com/nouoxu/xum/core/platform"
+detect #"github.com/nouoxu/xum/format/detect"
+mp4 #"github.com/nouoxu/xum/format/mp4"
+mkv #"github.com/nouoxu/xum/format/mkv"
+ir #"github.com/nouoxu/xum/graph/ir"
+backend #"github.com/nouoxu/xum/graph/backend"
+hw #"github.com/nouoxu/xum/codec/hw"
+loudness #"github.com/nouoxu/xum/dsp/loudness"
+audio_enc #"github.com/nouoxu/xum/dsp/audio_enc"
 
 // Cross-Platform Portable Video Transcode Pipeline (Linux / Windows / macOS fallback):
 //   Input #os/mmap -> PortableVideoPipe (`xum_pvpipe_*`: fused C11 decode + direct-YUV / SIMD grade + encode)

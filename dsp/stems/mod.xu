@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/dsp/stems"
+@"github.com/nouoxu/xum/dsp/stems"
 
 #errors
 #ffi
@@ -7,10 +7,10 @@
 #strconv
 #strings
 #sync/pool
-wav #"github.com/xu-language/xum/format/wav"
-platform #"github.com/xu-language/xum/core/platform"
-loudness #"github.com/xu-language/xum/dsp/loudness"
-enhance #"github.com/xu-language/xum/dsp/enhance"
+wav #"github.com/nouoxu/xum/format/wav"
+platform #"github.com/nouoxu/xum/core/platform"
+loudness #"github.com/nouoxu/xum/dsp/loudness"
+enhance #"github.com/nouoxu/xum/dsp/enhance"
 
 // 100% Pure-Xu Audio Stem Splitter (`xum stems`):
 //   Mode 1 (`--mode vocals`, default): 3-stem Mid/Side + STFT soft-mask + 160Hz bass crossover

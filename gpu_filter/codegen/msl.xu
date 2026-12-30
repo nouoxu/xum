@@ -1,12 +1,12 @@
-@"github.com/xu-language/xum/gpu_filter/codegen"
+@"github.com/nouoxu/xum/gpu_filter/codegen"
 
 #io
 #errors
 #math
 #strconv
 #strings
-color #"github.com/xu-language/xum/core/color"
-ir #"github.com/xu-language/xum/graph/ir"
+color #"github.com/nouoxu/xum/core/color"
+ir #"github.com/nouoxu/xum/graph/ir"
 
 pub const MAX_REDACT_ZONES = 16
 

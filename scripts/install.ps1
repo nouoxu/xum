@@ -3,11 +3,11 @@
 .SYNOPSIS
     Install xum (Xu Media Engine) prebuilt Windows x64 release with SHA-256 verification.
 .EXAMPLE
-    irm https://github.com/xu-language/xum/releases/latest/download/install.ps1 | iex
+    irm https://github.com/nouoxu/xum/releases/latest/download/install.ps1 | iex
 #>
 $ErrorActionPreference = 'Stop'
 
-$Repo = 'xu-language/xum'
+$Repo = 'nouoxu/xum'
 $DefaultVersion = 'latest'
 $Version = if ($env:XUM_VERSION) { $env:XUM_VERSION } else { $DefaultVersion }
 $ReleaseBaseUrl = if ($env:XUM_RELEASE_BASE_URL) { $env:XUM_RELEASE_BASE_URL.TrimEnd('/') } else { "https://github.com/$Repo/releases" }

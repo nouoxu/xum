@@ -1,12 +1,12 @@
-@"github.com/xu-language/xum/dsp/sync"
+@"github.com/nouoxu/xum/dsp/sync"
 
 #errors
 #math
 #os
 #strconv
 #strings
-loudness #"github.com/xu-language/xum/dsp/loudness"
-mux #"github.com/xu-language/xum/format/mux"
+loudness #"github.com/nouoxu/xum/dsp/loudness"
+mux #"github.com/nouoxu/xum/format/mux"
 
 // 100% Pure-Xu GCC-PHAT Audio/Video Auto-Sync & Alignment Engine (`xum sync`):
 //   Uses FFT Generalized Cross-Correlation with Phase Transform (GCC-PHAT) at 8 kHz

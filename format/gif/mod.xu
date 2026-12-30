@@ -1,14 +1,14 @@
-@"github.com/xu-language/xum/format/gif"
+@"github.com/nouoxu/xum/format/gif"
 
 #errors
 #ffi
 #os
 #os/mmap
 #strconv
-media #"github.com/xu-language/xum/core/media"
-platform #"github.com/xu-language/xum/core/platform"
-detect #"github.com/xu-language/xum/format/detect"
-hw #"github.com/xu-language/xum/codec/hw"
+media #"github.com/nouoxu/xum/core/media"
+platform #"github.com/nouoxu/xum/core/platform"
+detect #"github.com/nouoxu/xum/format/detect"
+hw #"github.com/nouoxu/xum/codec/hw"
 
 // 100% Pure-Xu Hardware-Decoded Animated GIF89a Encoder (`xum gif`):
 //   1. VideoToolbox Hardware Decode -> Direct RGB24 Downscale (no intermediate PNG/YUV disk I/O!)

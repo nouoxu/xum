@@ -1,14 +1,14 @@
-@"github.com/xu-language/xum/dsp/audio_enc"
+@"github.com/nouoxu/xum/dsp/audio_enc"
 
 #errors
 #ffi
 #os
 #strconv
 #strings
-rational #"github.com/xu-language/xum/core/rational"
-media #"github.com/xu-language/xum/core/media"
-audio #"github.com/xu-language/xum/codec/audio"
-loudness #"github.com/xu-language/xum/dsp/loudness"
+rational #"github.com/nouoxu/xum/core/rational"
+media #"github.com/nouoxu/xum/core/media"
+audio #"github.com/nouoxu/xum/codec/audio"
+loudness #"github.com/nouoxu/xum/dsp/loudness"
 
 // Audio Transcode & Broadcast Loudness Normalization Pipeline:
 //   Decode (AudioToolbox AAC / dlopen Opus / Pure-Xu WAV) -> 48kHz Float32 PCM

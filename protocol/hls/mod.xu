@@ -1,11 +1,11 @@
-@"github.com/xu-language/xum/protocol/hls"
+@"github.com/nouoxu/xum/protocol/hls"
 
 #io
 #os
 #strconv
 #strings
-color #"github.com/xu-language/xum/core/color"
-media #"github.com/xu-language/xum/core/media"
+color #"github.com/nouoxu/xum/core/color"
+media #"github.com/nouoxu/xum/core/media"
 
 // 100% Pure-Xu RFC 8216 HLS (HTTP Live Streaming) Master & CMAF Media Playlist Generator.
 

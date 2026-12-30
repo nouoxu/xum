@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/preview/visual"
+@"github.com/nouoxu/xum/preview/visual"
 
 #errors
 #ffi
@@ -8,8 +8,8 @@ imgcol #image/color
 #math
 #os
 #strconv
-loudness #"github.com/xu-language/xum/dsp/loudness"
-hw #"github.com/xu-language/xum/codec/hw"
+loudness #"github.com/nouoxu/xum/dsp/loudness"
+hw #"github.com/nouoxu/xum/codec/hw"
 
 // 100% Pure-Xu Broadcast Audio Stereo Waveform + BS.1770-4 Loudness Visualizer (`xum waveform`).
 // Replaces FFmpeg's slow & stark `showwavespic` with a high-DPI dark-slate broadcast studio

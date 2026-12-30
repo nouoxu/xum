@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/preview/visual"
+@"github.com/nouoxu/xum/preview/visual"
 
 #errors
 #ffi
@@ -7,9 +7,9 @@
 #os
 #os/mmap
 #strconv
-media #"github.com/xu-language/xum/core/media"
-detect #"github.com/xu-language/xum/format/detect"
-hw #"github.com/xu-language/xum/codec/hw"
+media #"github.com/nouoxu/xum/core/media"
+detect #"github.com/nouoxu/xum/format/detect"
+hw #"github.com/nouoxu/xum/codec/hw"
 
 // Hardware VideoToolbox Scrubbing Preview Sprite Sheet + WebVTT `#xywh=` Cue Generator (`xum sprites`).
 // Produces a tiled `sprites.png` + `sprites.vtt` drop-in compatible with Video.js, Plyr, Vidstack, JWPlayer!

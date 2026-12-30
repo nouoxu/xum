@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/agent/jobs"
+@"github.com/nouoxu/xum/agent/jobs"
 
 #encoding/json
 #errors
@@ -7,8 +7,8 @@
 #strconv
 #strings
 #time
-platform #"github.com/xu-language/xum/core/platform"
-cfmt #"github.com/xu-language/xum/cli/fmt"
+platform #"github.com/nouoxu/xum/core/platform"
+cfmt #"github.com/nouoxu/xum/cli/fmt"
 
 // Cross-Platform Persistent Async Job Queue (`xum job submit|status|list|logs|wait|cancel|_exec`).
 // Stores `<id>.json` metadata and `<id>.log` output under `jobs_dir`.

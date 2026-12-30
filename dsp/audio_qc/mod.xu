@@ -1,8 +1,8 @@
-@"github.com/xu-language/xum/dsp/audio_qc"
+@"github.com/nouoxu/xum/dsp/audio_qc"
 
 #errors
 #math
-loudness #"github.com/xu-language/xum/dsp/loudness"
+loudness #"github.com/nouoxu/xum/dsp/loudness"
 
 // 100% Pure-Xu Broadcast Audio Technical QC Analyzer (`xum audio-qc`):
 //   Inspects WAV/MP4/M4A/AAC/Opus audio in < 25 ms across 6 mastering/broadcast axes:

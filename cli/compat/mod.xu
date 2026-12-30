@@ -1,9 +1,9 @@
-@"github.com/xu-language/xum/cli/compat"
+@"github.com/nouoxu/xum/cli/compat"
 
 #os
 #strconv
 #strings
-contract #"github.com/xu-language/xum/agent/contract"
+contract #"github.com/nouoxu/xum/agent/contract"
 
 // Practical FFmpeg CLI Compatibility Layer & Migration Translator (`xum --ffmpeg ...`).
 // Powered by `#flag` (`allow_unknown` + `allow_colon_fallback` + repeatable string lists + ordered events),

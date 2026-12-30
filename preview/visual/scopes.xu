@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/preview/visual"
+@"github.com/nouoxu/xum/preview/visual"
 
 #errors
 #ffi
@@ -9,9 +9,9 @@ imgcol #image/color
 #os
 #os/mmap
 #strconv
-media #"github.com/xu-language/xum/core/media"
-detect #"github.com/xu-language/xum/format/detect"
-hw #"github.com/xu-language/xum/codec/hw"
+media #"github.com/nouoxu/xum/core/media"
+detect #"github.com/nouoxu/xum/format/detect"
+hw #"github.com/nouoxu/xum/codec/hw"
 
 // Broadcast Colorist Scopes Dashboard (`xum scopes`):
 //   Hardware-decodes target video frame via VideoToolbox RGBA and renders a 3-panel

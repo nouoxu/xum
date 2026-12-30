@@ -1,14 +1,14 @@
-@"github.com/xu-language/xum/cli/help"
+@"github.com/nouoxu/xum/cli/help"
 
 #io
 #strconv
-rational #"github.com/xu-language/xum/core/rational"
-color #"github.com/xu-language/xum/core/color"
-media #"github.com/xu-language/xum/core/media"
-slate #"github.com/xu-language/xum/graph/slate"
-fps #"github.com/xu-language/xum/graph/fps"
-master #"github.com/xu-language/xum/dsp/master"
-cfmt #"github.com/xu-language/xum/cli/fmt"
+rational #"github.com/nouoxu/xum/core/rational"
+color #"github.com/nouoxu/xum/core/color"
+media #"github.com/nouoxu/xum/core/media"
+slate #"github.com/nouoxu/xum/graph/slate"
+fps #"github.com/nouoxu/xum/graph/fps"
+master #"github.com/nouoxu/xum/dsp/master"
+cfmt #"github.com/nouoxu/xum/cli/fmt"
 
 pub 
 fn print_probe_json(info &media.ContainerInfo, show_boxes bool, pkt_limit int) {
@@ -498,7 +498,7 @@ fn print_usage(version string) {
     println("  version / help  Print version/hardware info or command-specific help")
     println("")
     println("Run `xum help <command>` or `xum <command> --help` for flags and examples.")
-    println("Full documentation: https://github.com/xu-language/xum/blob/main/docs/CLI.md")
+    println("Full documentation: https://github.com/nouoxu/xum/blob/main/docs/CLI.md")
 }
 
 fn command_help_line(cmd string) string {

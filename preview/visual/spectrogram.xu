@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/preview/visual"
+@"github.com/nouoxu/xum/preview/visual"
 
 #errors
 #ffi
@@ -10,10 +10,10 @@ imgcol #image/color
 #strconv
 #strings
 #sync/pool
-loudness #"github.com/xu-language/xum/dsp/loudness"
-platform #"github.com/xu-language/xum/core/platform"
-enhance #"github.com/xu-language/xum/dsp/enhance"
-hw #"github.com/xu-language/xum/codec/hw"
+loudness #"github.com/nouoxu/xum/dsp/loudness"
+platform #"github.com/nouoxu/xum/core/platform"
+enhance #"github.com/nouoxu/xum/dsp/enhance"
+hw #"github.com/nouoxu/xum/codec/hw"
 
 // 100% Pure-Xu M:N Multi-Core Broadcast Audio Spectrogram PNG Renderer (`xum spectrogram`).
 // Computes N=1024 Hann-windowed STFT columns across all CPU cores using `enhance.fft_inplace`,

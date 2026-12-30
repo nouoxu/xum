@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/format/mkv"
+@"github.com/nouoxu/xum/format/mkv"
 
 #errors
 #ffi
@@ -6,10 +6,10 @@
 #os
 #os/mmap
 #strings
-rational #"github.com/xu-language/xum/core/rational"
-media #"github.com/xu-language/xum/core/media"
-platform #"github.com/xu-language/xum/core/platform"
-ver #"github.com/xu-language/xum/core/version"
+rational #"github.com/nouoxu/xum/core/rational"
+media #"github.com/nouoxu/xum/core/media"
+platform #"github.com/nouoxu/xum/core/platform"
+ver #"github.com/nouoxu/xum/core/version"
 
 // 100% Pure Xu Zero-Copy Matroska / WebM Muxer.
 // Emits EBML + Segment(Info, Tracks with Colour/HDR & CodecPrivate, keyframe-aligned

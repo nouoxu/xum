@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/cli/updater"
+@"github.com/nouoxu/xum/cli/updater"
 
 #crypto/ed25519
 #encoding/base64

@@ -1,18 +1,18 @@
-@"github.com/xu-language/xum/metrics"
+@"github.com/nouoxu/xum/metrics"
 
 #math
 #sync/pool
-rational #"github.com/xu-language/xum/core/rational"
-color #"github.com/xu-language/xum/core/color"
-subtitle #"github.com/xu-language/xum/format/subtitle"
-hw #"github.com/xu-language/xum/codec/hw"
-av1 #"github.com/xu-language/xum/codec/av1"
-audio #"github.com/xu-language/xum/codec/audio"
-lut #"github.com/xu-language/xum/gpu_filter/lut"
-loudness #"github.com/xu-language/xum/dsp/loudness"
-key #"github.com/xu-language/xum/dsp/key"
-avsync #"github.com/xu-language/xum/dsp/sync"
-voice #"github.com/xu-language/xum/dsp/voice"
+rational #"github.com/nouoxu/xum/core/rational"
+color #"github.com/nouoxu/xum/core/color"
+subtitle #"github.com/nouoxu/xum/format/subtitle"
+hw #"github.com/nouoxu/xum/codec/hw"
+av1 #"github.com/nouoxu/xum/codec/av1"
+audio #"github.com/nouoxu/xum/codec/audio"
+lut #"github.com/nouoxu/xum/gpu_filter/lut"
+loudness #"github.com/nouoxu/xum/dsp/loudness"
+key #"github.com/nouoxu/xum/dsp/key"
+avsync #"github.com/nouoxu/xum/dsp/sync"
+voice #"github.com/nouoxu/xum/dsp/voice"
 
 // Full-Stack In-Process Engine Self-Test (`xum selftest`):
 //   Verifies hardware GPU/ASIC, AudioToolbox/Opus/AV1 plugins, M:N multi-core pool,

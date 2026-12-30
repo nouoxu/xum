@@ -1,17 +1,17 @@
-@"github.com/xu-language/xum/format/mux"
+@"github.com/nouoxu/xum/format/mux"
 
 #errors
 #os
 #os/mmap
 #strconv
 #strings
-rational #"github.com/xu-language/xum/core/rational"
-media #"github.com/xu-language/xum/core/media"
-detect #"github.com/xu-language/xum/format/detect"
-mp4 #"github.com/xu-language/xum/format/mp4"
-subtitle #"github.com/xu-language/xum/format/subtitle"
-loudness #"github.com/xu-language/xum/dsp/loudness"
-audio_enc #"github.com/xu-language/xum/dsp/audio_enc"
+rational #"github.com/nouoxu/xum/core/rational"
+media #"github.com/nouoxu/xum/core/media"
+detect #"github.com/nouoxu/xum/format/detect"
+mp4 #"github.com/nouoxu/xum/format/mp4"
+subtitle #"github.com/nouoxu/xum/format/subtitle"
+loudness #"github.com/nouoxu/xum/dsp/loudness"
+audio_enc #"github.com/nouoxu/xum/dsp/audio_enc"
 
 // Zero-Copy Multi-Track Faststart MP4 Muxer (`xum mux`):
 //   Combines video from one source + audio from a second source (zero-copy MP4/M4A/MKV

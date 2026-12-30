@@ -4,7 +4,7 @@
 
 `xum` 是一个内存安全、零 GC、AOT 编译的跨平台多媒体与 AI 引擎（`v0.3.4`，基于 [Xu](https://xulang.org) `v0.18.4` 构建），为 **macOS**（`arm64` / `x64`）、**Linux**（`x64` / `arm64`）和 **Windows**（`x64`）提供原生二进制与动态加速桥接库。
 
-[CLI 使用指南](docs/CLI.zh-CN.md) · [FFmpeg 性能横测](bench/reports/ffmpeg_comparison.md) · [发布版本](https://github.com/xu-language/xum/releases) · [贡献指南](CONTRIBUTING.md)
+[CLI 使用指南](docs/CLI.zh-CN.md) · [FFmpeg 性能横测](bench/reports/ffmpeg_comparison.md) · [发布版本](https://github.com/nouoxu/xum/releases) · [贡献指南](CONTRIBUTING.md)
 
 ## 核心特性
 
@@ -21,16 +21,16 @@
 ### macOS 与 Linux
 
 ```sh
-curl -fsSL https://github.com/xu-language/xum/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/nouoxu/xum/releases/latest/download/install.sh | sh
 ```
 
 ### Windows（`x64`，PowerShell）
 
 ```powershell
-irm https://github.com/xu-language/xum/releases/latest/download/install.ps1 | iex
+irm https://github.com/nouoxu/xum/releases/latest/download/install.ps1 | iex
 ```
 
-或从 [GitHub Releases](https://github.com/xu-language/xum/releases) 下载 `xum-v0.3.4-windows-x64.zip`，保持 `xum.exe` 与 `native/` 目录位于同一路径下，并将该目录添加到 `PATH`。
+或从 [GitHub Releases](https://github.com/nouoxu/xum/releases) 下载 `xum-v0.3.4-windows-x64.zip`，保持 `xum.exe` 与 `native/` 目录位于同一路径下，并将该目录添加到 `PATH`。
 
 ### 平台支持
 

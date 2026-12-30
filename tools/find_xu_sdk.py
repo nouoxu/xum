@@ -55,6 +55,7 @@ def candidate_roots() -> list[Path]:
         candidates.append(Path(xu_root_env).expanduser())
     candidates.extend([
         ROOT.parent / "xu",
+        ROOT.parent.parent / "ripetap" / "xu",
         Path.home() / ".xu",
     ])
     which_xu = shutil.which(compiler_binary_name()) or shutil.which("xu")
@@ -91,7 +92,9 @@ def print_root(fallback: bool) -> int:
         checked.append(f"  - {cand} ({status})")
 
     if fallback:
-        print(ROOT.parent / "xu")
+        flat = ROOT.parent / "xu"
+        grouped = ROOT.parent.parent / "ripetap" / "xu"
+        print(flat if flat.is_dir() else (grouped if grouped.is_dir() else flat))
         return 0
 
     print(

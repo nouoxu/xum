@@ -1,14 +1,14 @@
-@"github.com/xu-language/xum/format/mpegts"
+@"github.com/nouoxu/xum/format/mpegts"
 
 #errors
 #ffi
 #os
 #os/mmap
 #strconv
-rational #"github.com/xu-language/xum/core/rational"
-media #"github.com/xu-language/xum/core/media"
-platform #"github.com/xu-language/xum/core/platform"
-bitstream #"github.com/xu-language/xum/format/bitstream"
+rational #"github.com/nouoxu/xum/core/rational"
+media #"github.com/nouoxu/xum/core/media"
+platform #"github.com/nouoxu/xum/core/platform"
+bitstream #"github.com/nouoxu/xum/format/bitstream"
 
 // 100% Pure-Xu ISO/IEC 13818-1 MPEG-2 Transport Stream (.ts) Muxer & Demuxer.
 //   - Muxer: MP4/MKV (AVCC/HVCC + raw AAC) -> 188-byte MPEG-TS with CRC-32/MPEG-2 PAT/PMT,

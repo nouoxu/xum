@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/protocol/streamcheck"
+@"github.com/nouoxu/xum/protocol/streamcheck"
 
 #errors
 #net/http

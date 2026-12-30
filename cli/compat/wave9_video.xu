@@ -1,9 +1,9 @@
-@"github.com/xu-language/xum/cli/compat"
+@"github.com/nouoxu/xum/cli/compat"
 
 #math
 #strconv
 #strings
-cfmt #"github.com/xu-language/xum/cli/fmt"
+cfmt #"github.com/nouoxu/xum/cli/fmt"
 
 fn w9_clamp_i(v int, lo int, hi int) int {
     if v < lo { << lo }

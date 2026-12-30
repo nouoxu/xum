@@ -1,11 +1,11 @@
-@"github.com/xu-language/xum/cli/updater"
+@"github.com/nouoxu/xum/cli/updater"
 
 #strings
 
 pub const XUM_VERSION = "0.4.0"
-pub const GITHUB_REPO = "xu-language/xum"
-pub const GITHUB_API_BASE = "https://api.github.com/repos/xu-language/xum/releases"
-pub const GITHUB_WEB_BASE = "https://github.com/xu-language/xum/releases"
+pub const GITHUB_REPO = "nouoxu/xum"
+pub const GITHUB_API_BASE = "https://api.github.com/repos/nouoxu/xum/releases"
+pub const GITHUB_WEB_BASE = "https://github.com/nouoxu/xum/releases"
 pub const BIN_BASE_NAME = "xum"
 pub const UPD_SIG_DOMAIN = "xu-release-sums-v1"
 pub const UPD_MAX_ARCHIVE_BYTES = 134217728

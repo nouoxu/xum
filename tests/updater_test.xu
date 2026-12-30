@@ -1,6 +1,6 @@
 @main
 
-upd #"github.com/xu-language/xum/cli/updater"
+upd #"github.com/nouoxu/xum/cli/updater"
 #archive/tar
 #archive/zip
 #compress/gzip
@@ -217,7 +217,7 @@ fn main() int {
     $uerr := ""
     s.check(!upd.updater_validate_url(&"http://remote.example/rel", false, $&uerr), "rejects remote HTTP")
     s.check(upd.updater_validate_url(&"http://127.0.0.1:9000/rel", false, $&uerr), "allows loopback HTTP")
-    s.check(upd.updater_validate_url(&"https://github.com/xu-language/xum", false, $&uerr), "allows HTTPS")
+    s.check(upd.updater_validate_url(&"https://github.com/nouoxu/xum", false, $&uerr), "allows HTTPS")
 
     priv := ed25519.generate_key() >>> (e) {
         println("  [FAIL] keygen: " + e.msg())

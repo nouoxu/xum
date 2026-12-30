@@ -1,8 +1,8 @@
-@"github.com/xu-language/xum/cli/compat"
+@"github.com/nouoxu/xum/cli/compat"
 
 #math
 #strings
-cfmt #"github.com/xu-language/xum/cli/fmt"
+cfmt #"github.com/nouoxu/xum/cli/fmt"
 
 fn w8_clamp_f(v f64, lo f64, hi f64) f64 {
     if v < lo { << lo }

@@ -1,15 +1,15 @@
-@"github.com/xu-language/xum/cli/compat"
+@"github.com/nouoxu/xum/cli/compat"
 
 #errors
 #math
 #os
 #strconv
 #strings
-media #"github.com/xu-language/xum/core/media"
-webp #"github.com/xu-language/xum/format/webp"
-apng #"github.com/xu-language/xum/format/apng"
-overlay #"github.com/xu-language/xum/gpu_filter/overlay"
-cfmt #"github.com/xu-language/xum/cli/fmt"
+media #"github.com/nouoxu/xum/core/media"
+webp #"github.com/nouoxu/xum/format/webp"
+apng #"github.com/nouoxu/xum/format/apng"
+overlay #"github.com/nouoxu/xum/gpu_filter/overlay"
+cfmt #"github.com/nouoxu/xum/cli/fmt"
 
 fn w7_clamp_i(v int, lo int, hi int) int {
     if v < lo { << lo }

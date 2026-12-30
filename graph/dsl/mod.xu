@@ -1,11 +1,11 @@
-@"github.com/xu-language/xum/graph/dsl"
+@"github.com/nouoxu/xum/graph/dsl"
 
 #encoding/xun
 #errors
 #os
 #strconv
 #strings
-ir #"github.com/xu-language/xum/graph/ir"
+ir #"github.com/nouoxu/xum/graph/ir"
 
 // Declarative `.xun` Media Pipeline DSL Loader.
 // Replaces cryptic FFmpeg `-filter_complex "[0:v]scale=...[a];[a]..."` one-liners

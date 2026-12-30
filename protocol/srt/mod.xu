@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/protocol/srt"
+@"github.com/nouoxu/xum/protocol/srt"
 
 #crypto/aes
 #crypto/cipher
@@ -13,8 +13,8 @@
 #strings
 #sync/pool
 #time
-mpegts #"github.com/xu-language/xum/format/mpegts"
-live #"github.com/xu-language/xum/protocol/live"
+mpegts #"github.com/nouoxu/xum/format/mpegts"
+live #"github.com/nouoxu/xum/protocol/live"
 
 // 100% Pure-Xu SRT (Secure Reliable Transport) v1.4/v1.5 over UDP (`#net` PacketConn):
 //   - Parses `srt://[host]:port?mode=caller|listener&latency=...&streamid=...&passphrase=...&pbkeylen=16|32&timeout=...`

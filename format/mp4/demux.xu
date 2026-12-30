@@ -1,12 +1,12 @@
-@"github.com/xu-language/xum/format/mp4"
+@"github.com/nouoxu/xum/format/mp4"
 
 #errors
 #os/mmap
 #strconv
-rational #"github.com/xu-language/xum/core/rational"
-color #"github.com/xu-language/xum/core/color"
-media #"github.com/xu-language/xum/core/media"
-bitstream #"github.com/xu-language/xum/format/bitstream"
+rational #"github.com/nouoxu/xum/core/rational"
+color #"github.com/nouoxu/xum/core/color"
+media #"github.com/nouoxu/xum/core/media"
+bitstream #"github.com/nouoxu/xum/format/bitstream"
 
 // 100% Pure Xu, memory-safe, zero-copy ISOBMFF / MP4 / MOV / fMP4 demuxer.
 // Reads box structure directly from #os/mmap without loading media payload

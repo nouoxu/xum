@@ -16,7 +16,7 @@ import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-REPO = "xu-language/xu"
+REPO = "ripetap/xu"
 
 
 def host_target() -> str:

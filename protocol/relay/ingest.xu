@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/protocol/relay"
+@"github.com/nouoxu/xum/protocol/relay"
 
 #errors
 #ffi
@@ -9,17 +9,17 @@
 #strings
 #sync/pool
 #time
-platform #"github.com/xu-language/xum/core/platform"
-media #"github.com/xu-language/xum/core/media"
-rational #"github.com/xu-language/xum/core/rational"
-detect #"github.com/xu-language/xum/format/detect"
-wav #"github.com/xu-language/xum/format/wav"
-hw #"github.com/xu-language/xum/codec/hw"
-audio #"github.com/xu-language/xum/codec/audio"
-hls #"github.com/xu-language/xum/protocol/hls"
-live #"github.com/xu-language/xum/protocol/live"
-avatar #"github.com/xu-language/xum/protocol/avatar"
-httpflv #"github.com/xu-language/xum/protocol/httpflv"
+platform #"github.com/nouoxu/xum/core/platform"
+media #"github.com/nouoxu/xum/core/media"
+rational #"github.com/nouoxu/xum/core/rational"
+detect #"github.com/nouoxu/xum/format/detect"
+wav #"github.com/nouoxu/xum/format/wav"
+hw #"github.com/nouoxu/xum/codec/hw"
+audio #"github.com/nouoxu/xum/codec/audio"
+hls #"github.com/nouoxu/xum/protocol/hls"
+live #"github.com/nouoxu/xum/protocol/live"
+avatar #"github.com/nouoxu/xum/protocol/avatar"
+httpflv #"github.com/nouoxu/xum/protocol/httpflv"
 
 pub struct LiveIngestConfig {
     pub source string

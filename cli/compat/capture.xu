@@ -1,11 +1,11 @@
-@"github.com/xu-language/xum/cli/compat"
+@"github.com/nouoxu/xum/cli/compat"
 
 #errors
 #strconv
 #strings
 #time
-platform #"github.com/xu-language/xum/core/platform"
-hw #"github.com/xu-language/xum/codec/hw"
+platform #"github.com/nouoxu/xum/core/platform"
+hw #"github.com/nouoxu/xum/codec/hw"
 
 fn parse_cap_int_or(s &string, def int) int {
     t := strings.trim_space(s)

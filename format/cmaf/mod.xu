@@ -1,12 +1,12 @@
-@"github.com/xu-language/xum/format/cmaf"
+@"github.com/nouoxu/xum/format/cmaf"
 
 #errors
 #ffi
 #os
 #os/mmap
-media #"github.com/xu-language/xum/core/media"
-platform #"github.com/xu-language/xum/core/platform"
-mp4 #"github.com/xu-language/xum/format/mp4"
+media #"github.com/nouoxu/xum/core/media"
+platform #"github.com/nouoxu/xum/core/platform"
+mp4 #"github.com/nouoxu/xum/format/mp4"
 
 // 100% Pure-Xu Zero-Copy ISO/IEC 23000-19 CMAF (fMP4) Packager.
 // Emits:

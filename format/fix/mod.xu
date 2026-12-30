@@ -1,15 +1,15 @@
-@"github.com/xu-language/xum/format/fix"
+@"github.com/nouoxu/xum/format/fix"
 
 #errors
 #os
 #os/mmap
 #strconv
 #strings
-rational #"github.com/xu-language/xum/core/rational"
-color #"github.com/xu-language/xum/core/color"
-media #"github.com/xu-language/xum/core/media"
-detect #"github.com/xu-language/xum/format/detect"
-mp4 #"github.com/xu-language/xum/format/mp4"
+rational #"github.com/nouoxu/xum/core/rational"
+color #"github.com/nouoxu/xum/core/color"
+media #"github.com/nouoxu/xum/core/media"
+detect #"github.com/nouoxu/xum/format/detect"
+mp4 #"github.com/nouoxu/xum/format/mp4"
 
 // 100% Pure-Xu Zero-Copy Container Deep Validator & Repair Engine (`xum fix`):
 //   Streams media bytes directly from `#os/mmap` with ZERO re-encoding to repair:

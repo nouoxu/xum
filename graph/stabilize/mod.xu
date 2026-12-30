@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/graph/stabilize"
+@"github.com/nouoxu/xum/graph/stabilize"
 
 #errors
 #ffi
@@ -7,12 +7,12 @@
 #os/mmap
 #strconv
 #strings
-rational #"github.com/xu-language/xum/core/rational"
-color #"github.com/xu-language/xum/core/color"
-media #"github.com/xu-language/xum/core/media"
-detect #"github.com/xu-language/xum/format/detect"
-mp4 #"github.com/xu-language/xum/format/mp4"
-hw #"github.com/xu-language/xum/codec/hw"
+rational #"github.com/nouoxu/xum/core/rational"
+color #"github.com/nouoxu/xum/core/color"
+media #"github.com/nouoxu/xum/core/media"
+detect #"github.com/nouoxu/xum/format/detect"
+mp4 #"github.com/nouoxu/xum/format/mp4"
+hw #"github.com/nouoxu/xum/codec/hw"
 
 // 100% Zero-Copy Metal GPU 2-Pass Video Stabilization Engine (`xum stabilize`):
 //   Pass 1: VideoToolbox NV12 IOSurface -> Metal GPU 4-tap anti-aliased 160x90 luma downsample

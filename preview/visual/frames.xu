@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/preview/visual"
+@"github.com/nouoxu/xum/preview/visual"
 
 #errors
 #ffi
@@ -10,10 +10,10 @@ imgcol #image/color
 #strconv
 #strings
 #sync/pool
-media #"github.com/xu-language/xum/core/media"
-platform #"github.com/xu-language/xum/core/platform"
-detect #"github.com/xu-language/xum/format/detect"
-hw #"github.com/xu-language/xum/codec/hw"
+media #"github.com/nouoxu/xum/core/media"
+platform #"github.com/nouoxu/xum/core/platform"
+detect #"github.com/nouoxu/xum/format/detect"
+hw #"github.com/nouoxu/xum/codec/hw"
 
 // Hardware VideoToolbox RGB24 Frame Sequence Exporter (`xum frames`):
 //   Mode 1 (`--keyframes`): Direct IDR keyframe extraction (never decodes P/B frames!)

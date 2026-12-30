@@ -1,9 +1,9 @@
-@"github.com/xu-language/xum/codec/hw"
+@"github.com/nouoxu/xum/codec/hw"
 
 #errors
 #ffi
 #strconv
-platform #"github.com/xu-language/xum/core/platform"
+platform #"github.com/nouoxu/xum/core/platform"
 
 // Dynamic FFI front-end for Apple CoreML Neural Engine (ANE / GPU / CPU) + Zero-Copy Metal Video Pipe
 // (`xum_metal_coreml.m` inside `libxum_apple_media.dylib`).
@@ -13,7 +13,7 @@ pub const COREML_UNITS_ANE = 1
 pub const COREML_UNITS_GPU = 2
 pub const COREML_UNITS_CPU = 3
 
-const KEY_XUM_COREML = "github.com/xu-language/xum/codec/hw/coreml"
+const KEY_XUM_COREML = "github.com/nouoxu/xum/codec/hw/coreml"
 const CML_OFF_LIB = 0
 const CML_OFF_LOADED = 8
 const CML_OFF_SYMS = 16

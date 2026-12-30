@@ -1,17 +1,17 @@
-@"github.com/xu-language/xum/graph/digest"
+@"github.com/nouoxu/xum/graph/digest"
 
 #errors
 #ffi
 #os/mmap
 #strings
-media #"github.com/xu-language/xum/core/media"
-detect #"github.com/xu-language/xum/format/detect"
-hw #"github.com/xu-language/xum/codec/hw"
-metrics #"github.com/xu-language/xum/metrics"
-loudness #"github.com/xu-language/xum/dsp/loudness"
-visual #"github.com/xu-language/xum/preview/visual"
-vision #"github.com/xu-language/xum/graph/vision"
-sound_ai #"github.com/xu-language/xum/dsp/sound_ai"
+media #"github.com/nouoxu/xum/core/media"
+detect #"github.com/nouoxu/xum/format/detect"
+hw #"github.com/nouoxu/xum/codec/hw"
+metrics #"github.com/nouoxu/xum/metrics"
+loudness #"github.com/nouoxu/xum/dsp/loudness"
+visual #"github.com/nouoxu/xum/preview/visual"
+vision #"github.com/nouoxu/xum/graph/vision"
+sound_ai #"github.com/nouoxu/xum/dsp/sound_ai"
 
 // Multimodal AI / VLM Video Digest Engine (`xum digest` M36):
 //   Combines container probe, M:N hardware scene-cut detection, single-pass Apple Neural Engine

@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/graph/imgfx"
+@"github.com/nouoxu/xum/graph/imgfx"
 
 #errors
 #ffi
@@ -9,7 +9,7 @@
 #os/mmap
 #strconv
 #strings
-hw #"github.com/xu-language/xum/codec/hw"
+hw #"github.com/nouoxu/xum/codec/hw"
 
 // Cross-Platform C11 Image Crop, Scale & Color/VFX Engine (`libxum_portable_media`).
 // Runs identically on macOS, Linux, and Windows with zero platform-specific deps.

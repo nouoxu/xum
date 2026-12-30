@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/graph/compare"
+@"github.com/nouoxu/xum/graph/compare"
 
 #errors
 #ffi
@@ -7,13 +7,13 @@
 #os/mmap
 #strconv
 #strings
-rational #"github.com/xu-language/xum/core/rational"
-color #"github.com/xu-language/xum/core/color"
-media #"github.com/xu-language/xum/core/media"
-detect #"github.com/xu-language/xum/format/detect"
-mp4 #"github.com/xu-language/xum/format/mp4"
-codegen #"github.com/xu-language/xum/gpu_filter/codegen"
-hw #"github.com/xu-language/xum/codec/hw"
+rational #"github.com/nouoxu/xum/core/rational"
+color #"github.com/nouoxu/xum/core/color"
+media #"github.com/nouoxu/xum/core/media"
+detect #"github.com/nouoxu/xum/format/detect"
+mp4 #"github.com/nouoxu/xum/format/mp4"
+codegen #"github.com/nouoxu/xum/gpu_filter/codegen"
+hw #"github.com/nouoxu/xum/codec/hw"
 
 // 100% Zero-Copy Dual-VideoToolbox Metal GPU Before/After Comparator (`xum compare` v2.8):
 //   Decodes both videos straight to IOSurfaces -> 6-in-flight zero-copy Metal compute shader

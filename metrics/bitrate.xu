@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/metrics"
+@"github.com/nouoxu/xum/metrics"
 
 #errors
 #image
@@ -7,9 +7,9 @@ imgcol #image/color
 #os
 #os/mmap
 #strings
-media #"github.com/xu-language/xum/core/media"
-detect #"github.com/xu-language/xum/format/detect"
-hw #"github.com/xu-language/xum/codec/hw"
+media #"github.com/nouoxu/xum/core/media"
+detect #"github.com/nouoxu/xum/format/detect"
+hw #"github.com/nouoxu/xum/codec/hw"
 
 // Zero-Copy Bitrate & GOP Profiler + Studio Timeline PNG Chart (`xum bitrate`).
 // Walks container packet indexes directly over `#os/mmap` in <5ms (100x+ faster than

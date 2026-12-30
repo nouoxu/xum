@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/graph/generate"
+@"github.com/nouoxu/xum/graph/generate"
 
 #errors
 #math
@@ -6,13 +6,13 @@
 #os/mmap
 #strconv
 #strings
-rational #"github.com/xu-language/xum/core/rational"
-color #"github.com/xu-language/xum/core/color"
-media #"github.com/xu-language/xum/core/media"
-mp4 #"github.com/xu-language/xum/format/mp4"
-wav #"github.com/xu-language/xum/format/wav"
-hw #"github.com/xu-language/xum/codec/hw"
-audio_enc #"github.com/xu-language/xum/dsp/audio_enc"
+rational #"github.com/nouoxu/xum/core/rational"
+color #"github.com/nouoxu/xum/core/color"
+media #"github.com/nouoxu/xum/core/media"
+mp4 #"github.com/nouoxu/xum/format/mp4"
+wav #"github.com/nouoxu/xum/format/wav"
+hw #"github.com/nouoxu/xum/codec/hw"
+audio_enc #"github.com/nouoxu/xum/dsp/audio_enc"
 
 // Hardware-Accelerated Broadcast Test Pattern & Reference Tone Generator (`xum generate`).
 // Replaces FFmpeg's cryptic `-f lavfi -i smptehdbars=... -f lavfi -i sine=...` with a single

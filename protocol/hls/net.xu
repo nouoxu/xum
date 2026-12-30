@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/protocol/hls"
+@"github.com/nouoxu/xum/protocol/hls"
 
 #errors
 #net/http
@@ -6,9 +6,9 @@
 #os/mmap
 #strconv
 #strings
-media #"github.com/xu-language/xum/core/media"
-detect #"github.com/xu-language/xum/format/detect"
-mp4 #"github.com/xu-language/xum/format/mp4"
+media #"github.com/nouoxu/xum/core/media"
+detect #"github.com/nouoxu/xum/format/detect"
+mp4 #"github.com/nouoxu/xum/format/mp4"
 
 // 100% Pure-Xu HTTP/HLS Streaming Server (`xum serve --http`) & Network Puller (`xum pull`).
 // Powered natively by xu-dev's `#net/http` (kqueue event loop, Byte-Range 206, HTTP/1.1 keep-alive).

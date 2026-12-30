@@ -1,16 +1,16 @@
-@"github.com/xu-language/xum/codec/audio"
+@"github.com/nouoxu/xum/codec/audio"
 
 #errors
 #ffi
 #ffi/dl
 #strconv
 #time
-platform #"github.com/xu-language/xum/core/platform"
+platform #"github.com/nouoxu/xum/core/platform"
 
 // Dynamic FFI front-end for xum_audio_bridge
 // (macOS AudioToolbox AAC + Linux/Windows FDK-AAC/MediaFoundation + cross-platform dlopen libopus).
 
-const KEY_XUM_AUDIO = "github.com/xu-language/xum/codec/audio"
+const KEY_XUM_AUDIO = "github.com/nouoxu/xum/codec/audio"
 const OFF_LOADED = 0
 const OFF_SYMS = 8
 

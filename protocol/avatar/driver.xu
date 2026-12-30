@@ -1,8 +1,8 @@
-@"github.com/xu-language/xum/protocol/avatar"
+@"github.com/nouoxu/xum/protocol/avatar"
 
 #errors
 #math
-wav #"github.com/xu-language/xum/format/wav"
+wav #"github.com/nouoxu/xum/format/wav"
 
 const BLINK_CYCLE_S = 3.4
 const BLINK_DURATION_S = 0.16

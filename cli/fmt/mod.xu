@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/cli/fmt"
+@"github.com/nouoxu/xum/cli/fmt"
 
 #flag
 #strconv

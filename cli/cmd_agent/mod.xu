@@ -1,19 +1,19 @@
-@"github.com/xu-language/xum/cli/cmd_agent"
+@"github.com/nouoxu/xum/cli/cmd_agent"
 
 #errors
 #os
 #strconv
 #strings
-platform #"github.com/xu-language/xum/core/platform"
-hw #"github.com/xu-language/xum/codec/hw"
-contract #"github.com/xu-language/xum/agent/contract"
-catalog #"github.com/xu-language/xum/agent/catalog"
-cache #"github.com/xu-language/xum/agent/cache"
-deliver #"github.com/xu-language/xum/agent/deliver"
-watch #"github.com/xu-language/xum/agent/watch"
-jobs #"github.com/xu-language/xum/agent/jobs"
-workflow #"github.com/xu-language/xum/agent/workflow"
-cfmt #"github.com/xu-language/xum/cli/fmt"
+platform #"github.com/nouoxu/xum/core/platform"
+hw #"github.com/nouoxu/xum/codec/hw"
+contract #"github.com/nouoxu/xum/agent/contract"
+catalog #"github.com/nouoxu/xum/agent/catalog"
+cache #"github.com/nouoxu/xum/agent/cache"
+deliver #"github.com/nouoxu/xum/agent/deliver"
+watch #"github.com/nouoxu/xum/agent/watch"
+jobs #"github.com/nouoxu/xum/agent/jobs"
+workflow #"github.com/nouoxu/xum/agent/workflow"
+cfmt #"github.com/nouoxu/xum/cli/fmt"
 
 // Agent-Native CLI Command Suite (`schema`, `catalog`, `skill`, `deliver`, `workflow`, `watch`/`peek`, `find`, `job`, `cache`).
 

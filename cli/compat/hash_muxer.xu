@@ -1,4 +1,4 @@
-@"github.com/xu-language/xum/cli/compat"
+@"github.com/nouoxu/xum/cli/compat"
 
 #crypto/md5
 #crypto/sha1
@@ -13,10 +13,10 @@
 #os/mmap
 #strconv
 #strings
-media #"github.com/xu-language/xum/core/media"
-platform #"github.com/xu-language/xum/core/platform"
-detect #"github.com/xu-language/xum/format/detect"
-hw #"github.com/xu-language/xum/codec/hw"
+media #"github.com/nouoxu/xum/core/media"
+platform #"github.com/nouoxu/xum/core/platform"
+detect #"github.com/nouoxu/xum/format/detect"
+hw #"github.com/nouoxu/xum/codec/hw"
 
 // Pure-Xu FFmpeg Hash Muxers (`-f streamhash`, `-f md5`, `-f hash`, `-f framemd5`, `-f framehash`)
 // Hashes raw demuxed packet payloads directly over #os/mmap without decode overhead.

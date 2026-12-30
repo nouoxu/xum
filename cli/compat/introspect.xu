@@ -1,7 +1,7 @@
-@"github.com/xu-language/xum/cli/compat"
+@"github.com/nouoxu/xum/cli/compat"
 
 #strings
-cfmt #"github.com/xu-language/xum/cli/fmt"
+cfmt #"github.com/nouoxu/xum/cli/fmt"
 
 const VIDEO_FILTERS [129]string = [129]string{
     "alphaextract", "alphamerge", "ass", "avgblur", "bilateral", "blackdetect", "blend", "boxblur", "bwdif",
