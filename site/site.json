@@ -7,22 +7,22 @@
   "status": "active",
   "accent_dark": "#F59E0B",
   "short_title": {
-    "en": "GPU-First Multi-Core Media & AI Engine in Xu",
-    "zh": "基于 Xu 的 GPU 优先多核音视频与 AI 引擎"
+    "en": "Fast All-in-One Audio, Video & Live-Streaming Toolkit",
+    "zh": "高效剪辑、转码、美化音视频与直播工具"
   },
   "eyebrow": {
-    "en": "v{{version}} · macOS / Linux / Windows · MIT",
-    "zh": "v{{version}} · macOS / Linux / Windows · MIT 开源"
+    "en": "v{{version}} · 3.26× Faster than FFmpeg · macOS / Linux / Windows · MIT",
+    "zh": "v{{version}} · 平均比 FFmpeg 快 3.26× · 全平台 · MIT 开源"
   },
   "headline_html": {
     "en": "xu<span class=\"accent\">m</span>",
     "zh": "xu<span class=\"accent\">m</span>"
   },
   "tagline": {
-    "en": "GPU-first multimedia & AI engine in Xu: zero-copy containers, Metal VFX, live gateway, and MCP 2.0.",
-    "zh": "基于 Xu 的 GPU 优先音视频与 AI 引擎：零拷贝容器、Metal 滤镜、直播网关与 MCP 2.0。"
+    "en": "Inspect, trim, convert, polish audio & video, run live streams, and transcribe speech offline — averaging 3.26× faster than FFmpeg while keeping familiar commands.",
+    "zh": "高效完成音视频剪辑、转码、特效、人声美化、直播推流与离线转写 —— 平均比 FFmpeg 快 3.26×，兼容常用命令。"
   },
-  "og_badges": ["3.26x vs FFmpeg", "HDR10 / 76 VFX", "RTMP / SRT / LL-HLS", "173 MCP Tools"],
+  "og_badges": ["3.26x Faster", "76 Video Effects", "Audio Cleanup", "Offline AI"],
   "mark_path": "/assets/xu_classic.svg",
   "favicon_path": "/assets/favicon.svg",
   "nav": [
@@ -71,40 +71,40 @@
     ]
   },
   "metrics": [
-    { "value": "3.26×", "label": { "en": "Geomean vs FFmpeg 9.0.1", "zh": "相对 FFmpeg 几何平均提速" } },
-    { "value": "34/34", "label": { "en": "Verified Parity Cases", "zh": "全量零误差验证用例" } },
-    { "value": "5.23×", "label": { "en": "Broadcast Audio DSP", "zh": "广播音频 DSP 提速" } },
-    { "value": "173", "label": { "en": "MCP 2.0 Agent Tools", "zh": "MCP 2.0 智能体工具" } }
+    { "value": "3.26×", "label": { "en": "Faster on Average vs FFmpeg", "zh": "相对 FFmpeg 平均提速" } },
+    { "value": "34/34", "label": { "en": "Verified Identical Results", "zh": "全量结果一致通过" } },
+    { "value": "5.23×", "label": { "en": "Faster Audio Processing", "zh": "音频处理平均提速" } },
+    { "value": "173", "label": { "en": "Ready-to-Use AI Tools", "zh": "可调用 AI 媒体工具" } }
   ],
   "cards": [
     {
-      "kicker": { "en": "Containers", "zh": "零拷贝容器" },
-      "title": { "en": "Sub-10ms Probe & Remux", "zh": "亚 10ms 探测与重封装" },
+      "kicker": { "en": "Fast File Tasks", "zh": "极速处理" },
+      "title": { "en": "Inspect, Trim & Merge in ms", "zh": "毫秒级探测、裁剪与合并" },
       "body_html": {
-        "en": "Pure-Xu MP4, MKV/WebM, TS, FLV, AVI, AVIF, and CMAF/HLS without FFmpeg runtime.",
-        "zh": "纯 Xu 实现 MP4、MKV/WebM、TS、FLV 与 CMAF/HLS 零拷贝处理。"
+        "en": "Handle MP4, MOV, MKV, WebM, TS, FLV, and streaming packages almost instantly without re-encoding or losing quality.",
+        "zh": "快速处理 MP4、MOV、MKV、WebM、TS、FLV 与流媒体文件，无损拼接转换几乎瞬间完成。"
       },
-      "tags": ["MP4 / MKV", "Faststart", "CMAF / HLS"],
+      "tags": ["MP4 / MKV", "Lossless Merge", "Fast"],
       "href": "/docs/cli/"
     },
     {
-      "kicker": { "en": "GPU & Audio", "zh": "GPU 与音频" },
-      "title": { "en": "76 Metal VFX & Broadcast DSP", "zh": "单通道 VFX 与 EBU R128" },
+      "kicker": { "en": "Video & Audio", "zh": "画面与声音" },
+      "title": { "en": "76 Effects & Studio-Clean Audio", "zh": "76 种视频特效与人声美化" },
       "body_html": {
-        "en": "10-bit HDR10, 3D LUTs, STFT denoise/stems, WSOLA pitch-kept speed, and RTMP/SRT/LL-HLS.",
-        "zh": "支持 76 项 HDR10 滤镜、STFT 降噪分轨、WSOLA 变速与低延迟直播网关。"
+        "en": "Color grading, HDR-to-SDR conversion, noise removal, podcast leveling, stem splitting, and reliable live streaming in one tool.",
+        "zh": "调色、HDR 转 SDR、降噪、播客音量平衡、人声分离与低延迟直播推拉流一站搞定。"
       },
-      "tags": ["Metal / VT", "EBU R128", "RTMP / SRT"],
+      "tags": ["76 Effects", "Audio Cleanup", "Live Stream"],
       "href": "/docs/cli/"
     },
     {
-      "kicker": { "en": "Local AI & MCP", "zh": "AI 与智能体" },
-      "title": { "en": "ANE, Whisper & 173 MCP Tools", "zh": "本地 AI 与 MCP 2.0" },
+      "kicker": { "en": "Local AI & Ease", "zh": "离线 AI 与省心" },
+      "title": { "en": "Transcribe, Reframe & Automate", "zh": "转写、智能构图与 AI 自动化" },
       "body_html": {
-        "en": "Built-in OCR, auto-reframe, bg-matte, Whisper ASR, <code>--ffmpeg</code> mode, and 3 MCP profiles.",
-        "zh": "集成 OCR、智能构图、抠图、Whisper 识别、<code>--ffmpeg</code> 兼容与分级 MCP 2.0。"
+        "en": "Offline speech-to-text, OCR, smart vertical crop, background removal, <code>--ffmpeg</code> compatibility, and safe AI assistant tools.",
+        "zh": "本机完成语音转文字、文字识别、智能竖屏裁切与抠图，兼容 <code>--ffmpeg</code> 并支持 AI 助手调用。"
       },
-      "tags": ["Whisper", "OCR / Matte", "173 MCP"],
+      "tags": ["Subtitles", "OCR / Matte", "FFmpeg-Ready"],
       "href": "/mcp/"
     }
   ],
@@ -130,9 +130,9 @@
     "cta": { "en": "Explore Xu API", "zh": "浏览 Xu 标准库 API" }
   },
   "docs": [
-    { "slug": "overview", "source": "README.md", "source_zh": "README.zh-CN.md", "group": { "en": "Overview", "zh": "概览" }, "title": { "en": "xum Overview", "zh": "xum 项目总览" }, "summary": { "en": "Architecture, capabilities, and build instructions.", "zh": "引擎架构、功能特性与编译指南。" } },
-    { "slug": "cli", "source": "docs/CLI.md", "source_zh": "docs/CLI.zh-CN.md", "group": { "en": "Reference", "zh": "参考手册" }, "title": { "en": "CLI Reference", "zh": "CLI 命令行参考" }, "summary": { "en": "Complete subcommands, filters, live gateway, and AI flags.", "zh": "完整子命令、滤镜链、直播网关与 AI 参数说明。" } },
-    { "slug": "milestones", "source": "docs/MILESTONES.md", "source_zh": "docs/MILESTONES.zh-CN.md", "group": { "en": "History", "zh": "里程碑" }, "title": { "en": "Engineering Milestones", "zh": "工程里程碑" }, "summary": { "en": "Verified engineering milestones and release progression.", "zh": "核心性能与功能阶段验收记录。" } }
+    { "slug": "overview", "source": "README.md", "source_zh": "README.zh-CN.md", "group": { "en": "Overview", "zh": "概览" }, "title": { "en": "xum Overview", "zh": "xum 项目总览" }, "summary": { "en": "What xum does, key benefits, install, and speed comparison.", "zh": "主要用途、优点、安装方法与速度对比。" } },
+    { "slug": "cli", "source": "docs/CLI.md", "source_zh": "docs/CLI.zh-CN.md", "group": { "en": "Reference", "zh": "参考手册" }, "title": { "en": "CLI Reference", "zh": "CLI 命令行参考" }, "summary": { "en": "Commands, video effects, live streaming, and AI tools.", "zh": "常用命令、视频特效、直播推流与 AI 工具说明。" } },
+    { "slug": "milestones", "source": "docs/MILESTONES.md", "source_zh": "docs/MILESTONES.zh-CN.md", "group": { "en": "History", "zh": "里程碑" }, "title": { "en": "Milestones", "zh": "版本里程碑" }, "summary": { "en": "Release progress and verified feature milestones.", "zh": "核心功能与性能的阶段进展记录。" } }
   ],
   "pages": [
     {

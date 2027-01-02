@@ -1,20 +1,19 @@
-# `xum` — GPU-First Multi-Core Media & AI Engine in Xu
+# `xum` — Fast All-in-One Audio, Video & Live-Streaming Toolkit
 
 [English](README.md) · [简体中文](README.zh-CN.md)
 
-`xum` is a memory-safe, zero-GC, AOT-compiled cross-platform multimedia & AI engine (`v0.3.4`, built with [Xu](https://xulang.org) `v0.18.4`) shipping native binaries and dynamic bridges for **macOS** (`arm64` / `x64`), **Linux** (`x64` / `arm64`), and **Windows** (`x64`).
+`xum` (`v0.3.4`) is a fast, lightweight command-line toolkit for inspecting, trimming, converting, enhancing, streaming, and transcribing audio and video on **macOS** (`arm64` / `x64`), **Linux** (`x64` / `arm64`), and **Windows** (`x64`) — averaging **3.26× faster than FFmpeg 9.0.1** while staying drop-in compatible with common FFmpeg commands.
 
 [CLI Guide](docs/CLI.md) · [FFmpeg Benchmarks](bench/reports/ffmpeg_comparison.md) · [Releases](https://github.com/nouoxu/xum/releases) · [Contributing](CONTRIBUTING.md)
 
-## Highlights
+## What You Can Do & Key Benefits
 
-- **Zero-Copy Containers & Inspection**: Pure-Xu MP4/MOV/fMP4 (faststart), MKV/WebM, MPEG-TS/M2TS, FLV, AVI, Ogg, AIFF, CAF, AVIF, and CMAF/HLS/DASH; sub-10 ms `probe`, `inspect`, `bitrate`, `hash`, `remux`, `concat`, `split`, `loop`, `tag`, `fix`, `mux`, and `tracks`.
-- **GPU-First Single-Pass Video & VFX**: Zero-copy Metal + VideoToolbox filter fusion (`run`, `fx` with 76 VFX / 66 presets, 10-bit HDR10 `P010` BT.2020/PQ, 3D LUTs, CoreText CJK captions/banners, `compose`, `compare`, `layout`, `grid`, `timeline`, `stabilize`, `fps --mode flow`, `reverse`, `timelapse`, and `package` ABR CMAF/HLS/DASH), plus cross-platform Portable C11/SIMD (`libavcodec` + HW offload) fallbacks across macOS, Linux, and Windows.
-- **Live Broadcast Gateway & MCR Studio**: Real-time low-latency `xum live` ingest/capture/relay/ABR LL-HLS, `xum live ctl` MCR remote control, multi-protocol `push`/`pull`, and `xum serve` gateway (`RTMP`/`RTMPS`/`SRT`/`RTSP`/`UDP`/`HTTP-FLV`/`WS-FLV`/`WS-fMP4`/`LL-HLS`/`DASH`, Live Studio 9.0, SCTE-35 SSAI, EPG/XMLTV, Prometheus `/metrics`).
-- **Broadcast Audio DSP**: Pure-Xu ITU-R BS.1770-4 / EBU R128 `loudness`, `silence`, STFT `enhance`, `master`, `voice` de-esser, `podcast` cross-gate, `mix` auto-ducking, WSOLA `speed`/`pitch`, `beats`, `key`, `stems`, `spatial`, `waveform`, and `spectrogram`.
-- **AI & Vision**: Apple ANE (`ocr`, `auto-reframe`, `auto-redact`, `bg-matte`, `audio-events`, `coreml`, `smart-thumb`, `digest`), cross-platform ONNX Runtime (`onnx`), Tesseract OCR, and offline Whisper ASR (`transcribe`, `text-edit`).
-- **Drop-In FFmpeg / FFprobe Compatibility**: `xum --ffmpeg` (multi-branch `-filter_complex` DAGs, 12 BSFs, native capture, `-f tee`, introspection) and `xum --ffprobe` (JSON/CSV/Flat), plus `--explain`, `--dry-run`, and `--emit-workflow`.
-- **Agent-Native Runtime & MCP 2.0**: `deliver`, `workflow`, `watch`, `find`, `job`, `verify-edit`, and a 3-profile MCP 2.0 server (`agent`: 19 / `core`: 36 / `full`: 173 tools, stdio & HTTP).
+- **Inspect, trim & repack videos in milliseconds**: Check file details, split, merge, loop, fix, and convert common video/audio formats (`MP4`, `MOV`, `MKV`, `WebM`, `TS`, `FLV`, `AVI`, `Ogg`, `AVIF`, `HLS`/`DASH`) without waiting around or losing quality.
+- **Edit, color-grade & polish video fast**: Resize, crop, rotate, stabilize shaky footage, reverse, timelapse, create grids/timelines, add crisp subtitles/banners, convert HDR to SDR cleanly, and apply **76 visual effects / 66 presets** with hardware acceleration.
+- **Make voices & podcasts sound studio-ready**: Automatic loudness leveling, silence detection, noise reduction, de-essing, podcast voice balancing, background music auto-ducking, speed/pitch adjustment without chipmunk voices, beat/key detection, stem separation, waveforms, and spectrograms.
+- **Run live streams easily**: Capture, relay, restream, and monitor low-latency live broadcasts (`RTMP`/`SRT`/`RTSP`/`HTTP-FLV`/`LL-HLS`/`DASH`) with a built-in control room.
+- **Built-in offline AI helpers**: Transcribe speech to text, edit video by editing text, extract text from frames (OCR), smartly reframe horizontal clips for vertical feeds, blur/redact sensitive areas, remove backgrounds, and pick smart thumbnails — right on your computer.
+- **Easy migration & AI-assistant ready**: Works as a drop-in replacement for common `ffmpeg` / `ffprobe` commands (with `--explain` and `--dry-run` previews) and lets AI assistants automate media workflows safely.
 
 ## Install
 

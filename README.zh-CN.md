@@ -1,20 +1,19 @@
-# `xum` — 基于 Xu 的 GPU 优先多核音视频与 AI 引擎
+# `xum` — 更快更全的一站式音视频与直播工具
 
 [English](README.md) · [简体中文](README.zh-CN.md)
 
-`xum` 是一个内存安全、零 GC、AOT 编译的跨平台多媒体与 AI 引擎（`v0.3.4`，基于 [Xu](https://xulang.org) `v0.18.4` 构建），为 **macOS**（`arm64` / `x64`）、**Linux**（`x64` / `arm64`）和 **Windows**（`x64`）提供原生二进制与动态加速桥接库。
+`xum`（`v0.3.4`）是一款轻快高效的音视频处理、人声美化、直播推流与离线 AI 工具，支持 **macOS**（`arm64` / `x64`）、**Linux**（`x64` / `arm64`）和 **Windows**（`x64`）—— 实测平均比 `FFmpeg 9.0.1` 快 **3.26×**，同时兼容常用 FFmpeg 命令，上手零门槛。
 
 [CLI 使用指南](docs/CLI.zh-CN.md) · [FFmpeg 性能横测](bench/reports/ffmpeg_comparison.md) · [发布版本](https://github.com/nouoxu/xum/releases) · [贡献指南](CONTRIBUTING.md)
 
-## 核心特性
+## 主要用途与优点
 
-- **零拷贝容器与探测分析**：纯 Xu 实现 MP4/MOV/fMP4（faststart）、MKV/WebM、MPEG-TS/M2TS、FLV、AVI、Ogg、AIFF、CAF、AVIF 及 CMAF/HLS/DASH；亚 10 ms 完成 `probe`、`inspect`、`bitrate`、`hash`、`remux`、`concat`、`split`、`loop`、`tag`、`fix`、`mux` 与 `tracks`。
-- **GPU 优先单通道视频与 VFX**：零拷贝 Metal + VideoToolbox 滤镜融合（`run`、包含 76 项 VFX / 66 个预设的 `fx`、10-bit HDR10 `P010` BT.2020/PQ、3D LUT、CoreText CJK 字幕与名牌横幅、`compose`、`compare`、`layout`、`grid`、`timeline`、`stabilize`、`fps --mode flow`、`reverse`、`timelapse` 及 `package` ABR CMAF/HLS/DASH），并在 macOS、Linux 与 Windows 上提供跨平台 Portable C11/SIMD（`libavcodec` + 硬件加速卸载）后端。
-- **直播网关与播控中心（MCR Studio）**：支持实时低延迟 `xum live` 推流/采集/中继/ABR LL-HLS、`xum live ctl` MCR 远程播控、多协议 `push`/`pull`，以及 `xum serve` 网关（`RTMP`/`RTMPS`/`SRT`/`RTSP`/`UDP`/`HTTP-FLV`/`WS-FLV`/`WS-fMP4`/`LL-HLS`/`DASH`、Live Studio 9.0、SCTE-35 SSAI、EPG/XMLTV、Prometheus `/metrics`）。
-- **广播级音频 DSP**：纯 Xu 实现 ITU-R BS.1770-4 / EBU R128 `loudness`、`silence`、STFT `enhance`、`master`、`voice` 去齿音、`podcast` 交叉门限、`mix` 自动闪避、WSOLA 保调变速 `speed`/`pitch`、`beats`、`key`、`stems`、`spatial`、`waveform` 与 `spectrogram`。
-- **AI 与视觉感知**：集成 Apple ANE（`ocr`、`auto-reframe`、`auto-redact`、`bg-matte`、`audio-events`、`coreml`、`smart-thumb`、`digest`）、跨平台 ONNX Runtime（`onnx`）、Tesseract OCR 及离线 Whisper 语音识别（`transcribe`、`text-edit`）。
-- **开箱即用的 FFmpeg / FFprobe 兼容层**：支持 `xum --ffmpeg`（多分支 `-filter_complex` DAG、12 种 BSF、原生采集、`-f tee`、执行计划内省）与 `xum --ffprobe`（JSON/CSV/Flat），并提供 `--explain`、`--dry-run` 和 `--emit-workflow`。
-- **智能体原生运行时与 MCP 2.0**：内置 `deliver`、`workflow`、`watch`、`find`、`job`、`verify-edit` 以及三级渐进式 MCP 2.0 服务（`agent`：19 / `core`：36 / `full`：173 个工具，支持 stdio 与 HTTP）。
+- **毫秒级查看、裁剪与合并视频**：快速探测媒体信息、剪切、拼接、循环、修复并转换常见格式（`MP4`、`MOV`、`MKV`、`WebM`、`TS`、`FLV`、`AVI`、`Ogg`、`AVIF`、`HLS`/`DASH`），无损重封装又快又省心。
+- **高效视频剪辑、调色与特效**：支持缩放、防抖、倒放、延时摄影、拼图/时间轴、中文字幕与横幅、HDR 转 SDR 色调映射，以及 **76 种视觉特效 / 66 套预设**，充分利用硬件加速。
+- **让播客与人声更动听**：自动音量均衡、静音检测、降噪、去齿音、播客平衡、背景音乐自动压低、不变调变速、节拍与调性识别、人声伴奏分离、波形图与频谱图生成。
+- **轻松搭建与管控直播**：内置低延迟推流、采集、中继与多码率分发（`RTMP`/`SRT`/`RTSP`/`HTTP-FLV`/`LL-HLS`/`DASH`）以及可视化播控台。
+- **本地离线 AI 小助手**：直接在本机完成语音转文字、按文字剪视频、画面文字识别（OCR）、横屏智能转竖屏、敏感区域自动打码、抠图以及封面抽帧，保护素材隐私。
+- **平滑迁移 FFmpeg，方便 AI 调用**：兼容常见 `ffmpeg` / `ffprobe` 命令，支持先预览执行计划再运行，也可直接接入 AI 智能体自动处理音视频任务。
 
 ## 安装
 
